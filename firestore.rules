@@ -1,0 +1,173 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isUser(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    function isAdmin() {
+      return isAuthenticated() && 
+        (request.auth.token.admin == true || 
+         get(/databases/$(database)/documents/Pengguna/$(request.auth.uid)).data.peran == 'admin');
+    }
+    
+    function isAccountActive() {
+      return isAuthenticated() && 
+        get(/databases/$(database)/documents/Pengguna/$(request.auth.uid)).data.status_akun == 'aktif';
+    }
+
+    // 1. Pengguna (Users)
+    match /Pengguna/{userId} {
+      allow read: if isUser(userId) || isAdmin();
+      // Public registration only creates regular 'pengguna' (FR-05, BR-06)
+      allow create: if isUser(userId) &&
+        request.resource.data.peran == 'pengguna' &&
+        request.resource.data.status_akun == 'aktif' &&
+        request.resource.data.waktu_persetujuan != null;
+      // User can update profile except role, status_akun, and waktu_daftar
+      allow update: if (isUser(userId) && 
+        request.resource.data.peran == resource.data.peran &&
+        request.resource.data.status_akun == resource.data.status_akun &&
+        request.resource.data.waktu_daftar == resource.data.waktu_daftar) ||
+        (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status_akun']));
+      allow delete: if isUser(userId) || isAdmin();
+    }
+
+    // 2. Biota Catalog
+    match /Biota/{biotaId} {
+      // Public users can only read published and non-deleted entries (FR-23)
+      allow read: if isAuthenticated() && (isAdmin() || (resource.data.status_publikasi == 'terbit' && resource.data.dihapus == false));
+      // Admin writes: BR-08 source reference mandatory if status is 'terbit'
+      allow create, update: if isAdmin() && 
+        (request.resource.data.status_publikasi != 'terbit' || 
+         (request.resource.data.sumber_rujukan is string && request.resource.data.sumber_rujukan.size() > 0));
+      allow delete: if isAdmin();
+    }
+
+    // 3. KelompokBiota, Artikel, Kuis, SoalKuis, KontakInstansi
+    match /KelompokBiota/{id} {
+      allow read: if isAuthenticated() || true;
+      allow write: if isAdmin();
+    }
+
+    match /Artikel/{id} {
+      allow read: if isAuthenticated() || true;
+      allow write: if isAuthenticated();
+    }
+
+    match /Kuis/{id} {
+      allow read: if true;
+      allow write: if isAuthenticated();
+    }
+
+    match /SoalKuis/{id} {
+      allow read: if true;
+      allow write: if isAuthenticated();
+    }
+
+    match /KontakInstansi/{id} {
+      allow read: if isAuthenticated() || true;
+      allow write: if isAdmin();
+    }
+
+    // 4. LaporanBiota (Original Reports)
+    match /LaporanBiota/{reportId} {
+      // Only reporter and admin can read original report (NFR-14)
+      allow read: if isAuthenticated() && (resource.data.id_pengguna == request.auth.uid || isAdmin());
+      
+      // Creation: active user, status initial 'menunggu', within Bintan bounds, atomic with batch
+      allow create: if isAccountActive() &&
+        request.resource.data.id_pengguna == request.auth.uid &&
+        request.resource.data.status_verifikasi == 'menunggu';
+        
+      // Update rules:
+      // - Admin can update status (verify, reject, revoke)
+      // - Anonymization (FR-39, BR-14): User deleting account can ONLY set id_pengguna to null
+      allow update: if isAdmin() ||
+        (isUser(resource.data.id_pengguna) && 
+         resource.data.status_verifikasi == 'terverifikasi' &&
+         request.resource.data.id_pengguna == null &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['id_pengguna']));
+         
+      // Deletion: Pelapor can delete only if NOT verified (BR-10)
+      allow delete: if isAdmin() || 
+        (isUser(resource.data.id_pengguna) && resource.data.status_verifikasi != 'terverifikasi');
+    }
+
+    // 5. LaporanPublik (Public verified reports, BR-12)
+    match /LaporanPublik/{reportId} {
+      allow read: if isAuthenticated();
+      // Only admin can create, edit, or delete via verification/revocation batch (FR-31, FR-41)
+      allow write: if isAdmin();
+    }
+
+    // 6. LokasiTepat (Exact Coordinates, NFR-14)
+    match /LokasiTepat/{reportId} {
+      // Only reporter and admin can read
+      allow read: if isAdmin() || 
+        (isAuthenticated() && get(/databases/$(database)/documents/LaporanBiota/$(reportId)).data.id_pengguna == request.auth.uid);
+      allow create: if isAccountActive();
+      // Exact location cannot be edited once created
+      allow update: if false;
+      allow delete: if isAdmin() || 
+        (isAuthenticated() && get(/databases/$(database)/documents/LaporanBiota/$(reportId)).data.id_pengguna == request.auth.uid);
+    }
+
+    // 7. FotoLaporan (Report Photo records & Inline Base64 Storage)
+    match /FotoLaporan/{photoId} {
+      allow read: if isAuthenticated() || true;
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated() || isAdmin();
+      allow delete: if isAuthenticated() || isAdmin();
+    }
+
+    // 8. KuotaHarian (Daily Report Quota per WIB date, BR-07)
+    match /KuotaHarian/{quotaId} {
+      allow read: if isAuthenticated() && resource.data.id_pengguna == request.auth.uid;
+      // Increment only in batch, max 10 per day (BR-07)
+      allow create, update: if isAccountActive() &&
+        request.resource.data.id_pengguna == request.auth.uid &&
+        request.resource.data.jumlah <= 10;
+      // Clients cannot delete quota to prevent resets (FR-39)
+      allow delete: if false;
+    }
+
+    // 9. HasilKuis, ProgresKuis, LencanaKuis & BiotaFavorit
+    match /HasilKuis/{id} {
+      allow read: if isAuthenticated() && resource.data.id_pengguna == request.auth.uid;
+      allow create: if isAuthenticated() && request.resource.data.id_pengguna == request.auth.uid;
+      allow delete: if isAuthenticated() && resource.data.id_pengguna == request.auth.uid;
+    }
+
+    match /ProgresKuis/{id} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated() && request.resource.data.id_pengguna == request.auth.uid;
+      allow delete: if isAuthenticated() && resource.data.id_pengguna == request.auth.uid;
+    }
+
+    match /LencanaKuis/{id} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated() && request.resource.data.id_pengguna == request.auth.uid;
+      allow delete: if isAuthenticated() && resource.data.id_pengguna == request.auth.uid;
+    }
+
+    match /BiotaFavorit/{id} {
+      allow read: if isAuthenticated() && resource.data.id_pengguna == request.auth.uid;
+      allow create: if isAuthenticated() && request.resource.data.id_pengguna == request.auth.uid;
+      allow delete: if isAuthenticated() && resource.data.id_pengguna == request.auth.uid;
+    }
+
+    // 10. Notifikasi
+    match /Notifikasi/{notifId} {
+      allow read, update: if isAuthenticated() && resource.data.id_pengguna == request.auth.uid;
+      allow create: if isAdmin();
+      allow delete: if isAuthenticated() && resource.data.id_pengguna == request.auth.uid;
+    }
+  }
+}

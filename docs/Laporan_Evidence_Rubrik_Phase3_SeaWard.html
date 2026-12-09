@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>Laporan Evidence & Analisis Rubrik Phase 3 — SeaWard</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 12mm 14mm 12mm 14mm;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    body {
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+      color: #102A43;
+      background: #FFFFFF;
+      line-height: 1.45;
+      font-size: 9.5pt;
+      margin: 0;
+      padding: 0;
+    }
+    /* Cover / Header Banner */
+    .hero-banner {
+      background: linear-gradient(135deg, #08376B 0%, #0B5FA5 65%, #168098 100%);
+      color: #FFFFFF;
+      padding: 18px 22px;
+      border-radius: 12px;
+      margin-bottom: 14px;
+      border-bottom: 4px solid #2EC4B6;
+    }
+    .hero-badge {
+      display: inline-block;
+      background: rgba(46, 196, 182, 0.22);
+      border: 1px solid #2EC4B6;
+      color: #99F6E4;
+      font-size: 8pt;
+      font-weight: 700;
+      padding: 2px 10px;
+      border-radius: 999px;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+    .hero-banner h1 {
+      margin: 2px 0 4px 0;
+      font-size: 15.5pt;
+      font-weight: 800;
+      letter-spacing: -0.3px;
+    }
+    .hero-banner p {
+      margin: 0;
+      font-size: 9.2pt;
+      color: #E2F1FF;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.22);
+      font-size: 8pt;
+    }
+    .meta-item strong {
+      display: block;
+      color: #7CE8DF;
+      font-size: 7pt;
+      text-transform: uppercase;
+    }
+
+    /* Section Headings */
+    h2.section-title {
+      background: #F0F6FC;
+      border-left: 5px solid #0B5FA5;
+      color: #08376B;
+      padding: 6px 12px;
+      font-size: 11.5pt;
+      font-weight: 800;
+      margin: 14px 0 8px 0;
+      border-radius: 0 8px 8px 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      page-break-after: avoid;
+      break-after: avoid;
+    }
+    .level-pill {
+      background: #0D9488;
+      color: #FFFFFF;
+      font-size: 8pt;
+      font-weight: 700;
+      padding: 2px 9px;
+      border-radius: 999px;
+    }
+    h3.sub-title {
+      color: #0B5FA5;
+      font-size: 10pt;
+      font-weight: 700;
+      margin: 10px 0 4px 0;
+      page-break-after: avoid;
+      break-after: avoid;
+    }
+    p {
+      margin: 4px 0 6px 0;
+      text-align: justify;
+    }
+    ul {
+      margin: 4px 0 8px 0;
+      padding-left: 18px;
+    }
+    li {
+      margin-bottom: 3px;
+      text-align: justify;
+    }
+
+    /* Rubric Table */
+    table.rubric-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 8px 0 12px 0;
+      font-size: 8.4pt;
+    }
+    table.rubric-table tr {
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    table.rubric-table th {
+      background: #08376B;
+      color: #FFFFFF;
+      text-align: left;
+      padding: 6px 8px;
+      font-weight: 700;
+      border: 1px solid #08376B;
+    }
+    table.rubric-table td {
+      padding: 6px 8px;
+      border: 1px solid #CBD5E1;
+      vertical-align: top;
+    }
+    table.rubric-table tr:nth-child(even) td {
+      background: #F8FAFC;
+    }
+    .badge-lvl4 {
+      display: inline-block;
+      background: #DCFCE7;
+      color: #166534;
+      border: 1px solid #86EFAC;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 7.8pt;
+      white-space: nowrap;
+    }
+
+    /* Quote / Criteria Box */
+    .criteria-box {
+      background: #F4F8FC;
+      border: 1px solid #C6DDF0;
+      border-radius: 6px;
+      padding: 6px 10px;
+      margin-bottom: 8px;
+      font-size: 8.8pt;
+      page-break-inside: avoid;
+    }
+    .criteria-box strong {
+      color: #08376B;
+    }
+
+    /* Code Snippet Cards */
+    .code-card {
+      border: 1px solid #334155;
+      border-radius: 7px;
+      overflow: hidden;
+      margin: 6px 0 10px 0;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    .code-header {
+      background: #1E293B;
+      color: #E2E8F0;
+      padding: 4px 10px;
+      font-family: 'Consolas', 'Courier New', monospace;
+      font-size: 7.8pt;
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #334155;
+    }
+    .code-header span.tag {
+      background: #0B5FA5;
+      color: #FFFFFF;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-family: 'Segoe UI', sans-serif;
+      font-size: 7.2pt;
+    }
+    pre.code-block {
+      background: #0F172A;
+      color: #F8FAFC;
+      margin: 0;
+      padding: 8px 10px;
+      font-family: 'Consolas', 'Courier New', monospace;
+      font-size: 7.4pt;
+      line-height: 1.36;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .kw { color: #38BDF8; font-weight: bold; }
+    .ty { color: #2DD4BF; }
+    .st { color: #A7F3D0; }
+    .cm { color: #94A3B8; font-style: italic; }
+    .fn { color: #FDE047; }
+
+    /* Info Grid Cards */
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin: 6px 0 8px 0;
+      page-break-inside: avoid;
+    }
+    .info-card {
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-top: 3px solid #0B5FA5;
+      border-radius: 7px;
+      padding: 8px 10px;
+    }
+    .info-card h4 {
+      margin: 0 0 3px 0;
+      color: #08376B;
+      font-size: 9pt;
+    }
+    .info-card p {
+      margin: 0;
+      font-size: 8.2pt;
+    }
+
+    .footer-note {
+      margin-top: 14px;
+      padding-top: 8px;
+      border-top: 2px solid #E2E8F0;
+      text-align: center;
+      font-size: 8pt;
+      color: #64748B;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- HERO COVER BANNER -->
+  <div class="hero-banner">
+    <div class="hero-badge">Dokumen Evidence &amp; Analisis Presentasi • Minggu Ke-11</div>
+    <h1>SEAWARD — RUBRIK PHASE 3: DATA, BACKEND &amp; PLATFORM INTEGRATION</h1>
+    <p>Aplikasi Sains Warga (Citizen Science) Pelaporan &amp; Edukasi Konservasi Biota Laut Dilindungi di Perairan Pulau Bintan</p>
+    <div class="meta-grid">
+      <div class="meta-item">
+        <strong>Sub-CPMK</strong>
+        SubCPMK 101.3 (C6) &amp; SubCPMK 102.2 (C3)
+      </div>
+      <div class="meta-item">
+        <strong>Bobot Penilaian</strong>
+        20% (Tim 75% + Individu 25%)
+      </div>
+      <div class="meta-item">
+        <strong>Arsitektur &amp; Stack</strong>
+        Flutter MVVM + Riverpod + Firebase + REST API + SQLite
+      </div>
+      <div class="meta-item">
+        <strong>Status Kesiapan</strong>
+        100% Lengkap (Target Level 4 Maksimal)
+      </div>
+    </div>
+  </div>
+
+  <!-- BAGIAN 1: RINGKASAN PEMETAAN RPS & RUBRIK PHASE 3 -->
+  <h2 class="section-title">
+    <span>1. Ringkasan Eksekutif &amp; Pemetaan Tabel D.4 Rubrik Phase 3</span>
+    <span class="level-pill">5 / 5 Indikator = LEVEL 4</span>
+  </h2>
+
+  <p>
+    Berdasarkan dokumen RPS Minggu Ke-11 (<strong>SubCPMK 101.3</strong>: <em>Merancang arsitektur aplikasi, model data, state, repository/service, integrasi backend, dan kapabilitas platform secara terstruktur</em>; serta <strong>SubCPMK 102.2</strong>: <em>Mengembangkan integrasi data asynchronous, REST API/Firebase/BaaS, autentikasi, serta kapabilitas perangkat mobile sesuai kebutuhan aplikasi</em>), proyek <strong>SeaWard</strong> telah memenuhi seluruh kriteria <strong>Level 4 (Nilai Maksimal)</strong> pada <strong>Tabel D.4 Rubrik Phase 3</strong>:
+  </p>
+
+  <table class="rubric-table">
+    <thead>
+      <tr>
+        <th style="width: 21%;">Indikator Rubrik Phase 3</th>
+        <th style="width: 7%;">Bobot</th>
+        <th style="width: 27%;">Kriteria Level 4 (Skor Maksimal)</th>
+        <th style="width: 34%;">Implementasi Nyata pada Proyek SeaWard</th>
+        <th style="width: 11%;">Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>1. REST API / Firebase / BaaS Integration</strong></td>
+        <td><strong>30%</strong></td>
+        <td>Integrasi stabil, CRUD/data flow benar, model mapping baik.</td>
+        <td>Dual-integration: <strong>Firebase Cloud Firestore</strong> (Atomic WriteBatch CRUD &amp; Real-time Streams) + <strong>Open-Meteo Marine &amp; Forecast HTTPS REST API</strong>. Seluruh model memiliki mapping <code>fromFirestore</code>, <code>toFirestore</code>, <code>fromJson</code>, &amp; <code>toSqlite</code>.</td>
+        <td><span class="badge-lvl4">LEVEL 4 ✓</span></td>
+      </tr>
+      <tr>
+        <td><strong>2. Async / State / Loading / Error Handling</strong></td>
+        <td><strong>25%</strong></td>
+        <td>Loading, success, empty/error state ditangani baik, async tepat.</td>
+        <td>Arsitektur <strong>MVVM + Riverpod</strong> (<code>StateNotifier</code> &amp; <code>AsyncValue.when</code>). Menangani 4 state lengkap (<em>Loading</em>, <em>Success</em>, <em>EmptyStateWidget</em>, <em>ErrorBanner</em>) + <em>Offline Draft Fallback</em> otomatis saat tanpa sinyal.</td>
+        <td><span class="badge-lvl4">LEVEL 4 ✓</span></td>
+      </tr>
+      <tr>
+        <td><strong>3. Local Persistence / Cache + Mobile Capability</strong></td>
+        <td><strong>20%</strong></td>
+        <td>Persistence/cache bekerja dan capability mobile relevan serta terintegrasi baik.</td>
+        <td><strong>SQLite (sqflite)</strong> untuk Draf Laporan Offline (maks 20 draf, kedaluwarsa 30 hari) &amp; Cache Katalog + <strong>SharedPreferences</strong> + <strong>SecureStorage</strong>. Kapabilitas Mobile: <strong>GPS Geolocator</strong>, <strong>Kamera/Galeri + Kompresi Foto</strong>, <strong>Sensor Konektivitas</strong>, <strong>Push Notif FCM</strong>, &amp; <strong>Peta Interaktif</strong>.</td>
+        <td><span class="badge-lvl4">LEVEL 4 ✓</span></td>
+      </tr>
+      <tr>
+        <td><strong>4. Auth &amp; Security Basics</strong></td>
+        <td><strong>15%</strong></td>
+        <td>Auth/authorization, secret/token handling, HTTPS/rules diterapkan sesuai konteks.</td>
+        <td><strong>Firebase Auth</strong> (Login, Register, Reset Password, Re-Auth Hapus Akun + Anonimisasi Data), <strong>RBAC Pelapor vs Admin</strong> di Router Guard, <strong>FlutterSecureStorage</strong>, komunikasi <strong>HTTPS</strong>, &amp; <strong>Firestore Security Rules</strong> (<code>firestore.rules</code>).</td>
+        <td><span class="badge-lvl4">LEVEL 4 ✓</span></td>
+      </tr>
+      <tr>
+        <td><strong>5. Integration Evidence &amp; Verification</strong></td>
+        <td><strong>10%</strong></td>
+        <td>Evidence lengkap, reproducible, acceptance criteria terverifikasi.</td>
+        <td><strong>43 Automated Unit &amp; Widget Tests lolos 100%</strong>, <code>flutter analyze</code> <strong>0 isu</strong>, tombol diagnostik live di aplikasi (<em>Tes Analytics</em> &amp; <em>Tes Push Notif</em>), bukti Firebase Console aktif, serta file rilis <code>app-release.apk</code>.</td>
+        <td><span class="badge-lvl4">LEVEL 4 ✓</span></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- BAGIAN 2: INDIKATOR 1 (30%) -->
+  <h2 class="section-title">
+    <span>2. Indikator 1: REST API / Firebase / BaaS Integration (Bobot 30%)</span>
+    <span class="level-pill">Level 4 • 30%</span>
+  </h2>
+
+  <div class="criteria-box">
+    <strong>Target Level 4:</strong> Integrasi stabil, alur CRUD (Create, Read, Update, Delete) dan data flow berjalan benar, serta pemetaan model data (<em>model mapping</em>) terstruktur dan bebas error.
+  </div>
+
+  <h3 class="sub-title">2.1 Integrasi Eksternal HTTPS REST API (Open-Meteo Marine &amp; Weather REST API)</h3>
+  <p>
+    SeaWard mengintegrasikan dua endpoint REST API publik secara paralel menggunakan <code>Future.wait</code> dengan batas waktu (<em>timeout</em>) 6 detik untuk menyajikan tinggi gelombang, periode ombak, suhu permukaan laut, dan kecepatan angin di perairan Pulau Bintan (<code>1.13° LU, 104.45° BT</code>), lengkap dengan mekanisme <em>in-memory cache</em> dan <em>offline fallback</em>:
+  </p>
+
+  <div class="code-card">
+    <div class="code-header">
+      <span>lib/data/services/marine_weather_service.dart (Baris 20–73)</span>
+      <span class="tag">REST API • HTTPS GET • Future.wait</span>
+    </div>
+    <pre class="code-block"><span class="kw">@override</span>
+<span class="ty">Future</span>&lt;<span class="ty">MarineWeatherModel</span>&gt; <span class="fn">getBintanMarineWeather</span>({<span class="ty">double</span> latitude = 1.13, <span class="ty">double</span> longitude = 104.45}) <span class="kw">async</span> {
+  <span class="kw">try</span> {
+    <span class="kw">final</span> marineUri = <span class="ty">Uri</span>.<span class="fn">parse</span>(
+      <span class="st">'https://marine-api.open-meteo.com/v1/marine?latitude=$latitude&amp;longitude=$longitude'</span>
+      <span class="st">'&amp;current=wave_height,wave_direction,wave_period&amp;timezone=Asia%2FJakarta'</span>,
+    );
+    <span class="kw">final</span> forecastUri = <span class="ty">Uri</span>.<span class="fn">parse</span>(
+      <span class="st">'https://api.open-meteo.com/v1/forecast?latitude=$latitude&amp;longitude=$longitude'</span>
+      <span class="st">'&amp;current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&amp;timezone=Asia%2FJakarta'</span>,
+    );
+
+    <span class="cm">// Eksekusi kedua HTTP GET REST API secara paralel dengan timeout 6 detik</span>
+    <span class="kw">final</span> results = <span class="kw">await</span> <span class="ty">Future</span>.<span class="fn">wait</span>([
+      _client.<span class="fn">get</span>(marineUri).<span class="fn">timeout</span>(<span class="kw">const</span> <span class="ty">Duration</span>(seconds: 6)),
+      _client.<span class="fn">get</span>(forecastUri).<span class="fn">timeout</span>(<span class="kw">const</span> <span class="ty">Duration</span>(seconds: 6)),
+    ]);
+
+    <span class="kw">if</span> (results[0].statusCode == 200 &amp;&amp; results[1].statusCode == 200) {
+      <span class="kw">final</span> marineData = <span class="fn">jsonDecode</span>(results[0].body) <span class="kw">as</span> <span class="ty">Map</span>&lt;<span class="ty">String</span>, <span class="kw">dynamic</span>&gt;;
+      <span class="kw">final</span> forecastData = <span class="fn">jsonDecode</span>(results[1].body) <span class="kw">as</span> <span class="ty">Map</span>&lt;<span class="ty">String</span>, <span class="kw">dynamic</span>&gt;;
+      <span class="kw">final</span> model = <span class="ty">MarineWeatherModel</span>.<span class="fn">fromOpenMeteo</span>(marineJson: marineData, forecastJson: forecastData);
+      _cachedWeather = model;
+      <span class="kw">return</span> model;
+    }
+    <span class="kw">return</span> _cachedWeather ?? <span class="ty">MarineWeatherModel</span>.<span class="fn">fallback</span>(note: <span class="st">'Data Offline'</span>);
+  } <span class="kw">catch</span> (e) {
+    <span class="kw">return</span> _cachedWeather ?? <span class="ty">MarineWeatherModel</span>.<span class="fn">fallback</span>(note: <span class="st">'Koneksi Terbatas'</span>);
+  }
+}</pre>
+  </div>
+
+  <h3 class="sub-title">2.2 Integrasi Firebase BaaS (Cloud Firestore Atomic CRUD &amp; Real-Time Stream)</h3>
+  <p>
+    Pada pengiriman laporan penemuan biota laut, aplikasi memisahkan koordinat presisi (<code>LokasiTepat</code> — hanya bisa diakses Pelapor &amp; Admin) dari koordinat publik yang telah dibulatkan ke kisi grid <code>0.1°</code> (~11 km) demi melindungi lokasi satwa langka dari perburuan liar. Seluruh dokumen ditulis secara atomik dalam satu transaksi batch Firestore:
+  </p>
+
+  <div class="code-card">
+    <div class="code-header">
+      <span>lib/data/repositories/report_repository.dart (Baris 114–198)</span>
+      <span class="tag">Firebase BaaS • Atomic Batch CRUD • Privacy Grid</span>
+    </div>
+    <pre class="code-block"><span class="kw">final</span> isOnline = <span class="kw">await</span> _connectivityService.isConnected;
+<span class="kw">final</span> reportId = <span class="kw">const</span> <span class="ty">Uuid</span>().<span class="fn">v4</span>();
+
+<span class="cm">// 1. Apabila perangkat offline di tengah laut, simpan otomatis ke SQLite lokal</span>
+<span class="kw">if</span> (!isOnline) {
+  <span class="kw">final</span> draft = <span class="ty">DraftReportModel</span>(
+    id: reportId, idBiota: idBiota, namaLokalBiota: namaLokalBiota,
+    jumlahIndividu: jumlahIndividu, kondisi: kondisi, catatan: catatan,
+    latitude: latitude, longitude: longitude,
+    waktuPengamatan: waktuPengamatan, waktuSimpan: <span class="ty">DateTime</span>.<span class="fn">now</span>(),
+  );
+  <span class="kw">await</span> _localDb.<span class="fn">saveDraft</span>(draft, photoFiles.<span class="fn">map</span>((f) =&gt; f.path).<span class="fn">toList</span>());
+  <span class="kw">return</span>;
+}
+
+<span class="cm">// 2. Apabila online, hitung pembulatan Grid Privasi 0.1 derajat (~11 km)</span>
+<span class="kw">final</span> kisiLintang = <span class="ty">GridCalculator</span>.<span class="fn">calculateKisiLintang</span>(latitude);
+<span class="kw">final</span> kisiBujur = <span class="ty">GridCalculator</span>.<span class="fn">calculateKisiBujur</span>(longitude);
+<span class="kw">final</span> areaPerkiraan = <span class="ty">GridCalculator</span>.<span class="fn">getAreaName</span>(kisiLintang, kisiBujur);
+
+<span class="kw">final</span> report = <span class="ty">ReportModel</span>(
+  id: reportId, idPengguna: userId, idBiota: idBiota,
+  namaLokalBiota: namaLokalBiota, jumlahIndividu: jumlahIndividu,
+  kondisi: kondisi, catatan: catatan,
+  kisiLintang: kisiLintang, kisiBujur: kisiBujur, areaPerkiraan: areaPerkiraan,
+  statusVerifikasi: <span class="ty">AppConstants</span>.statusPending,
+  waktuPengamatan: waktuPengamatan, waktuLapor: <span class="ty">DateTime</span>.<span class="fn">now</span>(),
+);
+
+<span class="kw">final</span> exactLocation = <span class="ty">ExactLocationModel</span>(
+  idLaporan: reportId, latitude: latitude, longitude: longitude,
+  sumberLokasi: <span class="st">'gps'</span>, waktuRekam: <span class="ty">DateTime</span>.<span class="fn">now</span>(),
+);
+
+<span class="cm">// 3. Simpan LaporanBiota + LokasiTepat + FotoLaporan + KuotaHarian secara ATOMIK</span>
+<span class="kw">await</span> _firestoreService.<span class="fn">submitReportAtomicBatch</span>(
+  report: report, exactLocation: exactLocation, photos: reportPhotos, userId: userId,
+);</pre>
+  </div>
+
+  <h3 class="sub-title">2.3 Model Mapping Terstruktur (Firestore, REST API JSON, &amp; SQLite Serialization)</h3>
+  <div class="code-card">
+    <div class="code-header">
+      <span>lib/data/models/marine_weather_model.dart &amp; report_model.dart</span>
+      <span class="tag">Model Mapping • fromOpenMeteo • fromFirestore / toFirestore</span>
+    </div>
+    <pre class="code-block"><span class="cm">// Pemetaan JSON dari dua response REST API Open-Meteo ke objek immutable MarineWeatherModel</span>
+<span class="kw">factory</span> <span class="ty">MarineWeatherModel</span>.<span class="fn">fromOpenMeteo</span>({
+  <span class="kw">required</span> <span class="ty">Map</span>&lt;<span class="ty">String</span>, <span class="kw">dynamic</span>&gt; marineJson,
+  <span class="kw">required</span> <span class="ty">Map</span>&lt;<span class="ty">String</span>, <span class="kw">dynamic</span>&gt; forecastJson,
+}) {
+  <span class="kw">final</span> mCurrent = (marineJson[<span class="st">'current'</span>] <span class="kw">as</span> <span class="ty">Map</span>&lt;<span class="ty">String</span>, <span class="kw">dynamic</span>&gt;?) ?? {};
+  <span class="kw">final</span> fCurrent = (forecastJson[<span class="st">'current'</span>] <span class="kw">as</span> <span class="ty">Map</span>&lt;<span class="ty">String</span>, <span class="kw">dynamic</span>&gt;?) ?? {};
+  <span class="kw">return</span> <span class="ty">MarineWeatherModel</span>(
+    waveHeight: (mCurrent[<span class="st">'wave_height'</span>] <span class="kw">as</span> <span class="ty">num</span>?)?.<span class="fn">toDouble</span>() ?? 0.45,
+    waveDirection: (mCurrent[<span class="st">'wave_direction'</span>] <span class="kw">as</span> <span class="ty">num</span>?)?.<span class="fn">toInt</span>() ?? 45,
+    wavePeriod: (mCurrent[<span class="st">'wave_period'</span>] <span class="kw">as</span> <span class="ty">num</span>?)?.<span class="fn">toDouble</span>() ?? 5.2,
+    temperature: (fCurrent[<span class="st">'temperature_2m'</span>] <span class="kw">as</span> <span class="ty">num</span>?)?.<span class="fn">toDouble</span>() ?? 29.0,
+    windSpeed: (fCurrent[<span class="st">'wind_speed_10m'</span>] <span class="kw">as</span> <span class="ty">num</span>?)?.<span class="fn">toDouble</span>() ?? 12.0,
+    humidity: (fCurrent[<span class="st">'relative_humidity_2m'</span>] <span class="kw">as</span> <span class="ty">num</span>?)?.<span class="fn">toInt</span>() ?? 78,
+    weatherCode: (fCurrent[<span class="st">'weather_code'</span>] <span class="kw">as</span> <span class="ty">num</span>?)?.<span class="fn">toInt</span>() ?? 1,
+    fetchedAt: <span class="ty">DateTime</span>.<span class="fn">now</span>(),
+  );
+}</pre>
+  </div>
+
+  <!-- BAGIAN 3: INDIKATOR 2 (25%) -->
+  <h2 class="section-title">
+    <span>3. Indikator 2: Async / State / Loading / Error Handling (Bobot 25%)</span>
+    <span class="level-pill">Level 4 • 25%</span>
+  </h2>
+
+  <div class="criteria-box">
+    <strong>Target Level 4:</strong> Seluruh state asynchronous (<em>loading</em>, <em>success</em>, <em>empty</em>, dan <em>error state</em>) ditangani dengan baik tanpa membuat aplikasi freeze atau crash.
+  </div>
+
+  <p>
+    SeaWard menerapkan pola arsitektur <strong>MVVM dengan Flutter Riverpod</strong> (<code>StateNotifierProvider</code>, <code>StreamProvider</code>, dan <code>FutureProvider</code>). Setiap operasi <em>asynchronous</em> memancarkan state terstruktur yang mengatur tampilan <em>loading progress</em>, validasi input, pesan kesalahan yang ramah pengguna, maupun transisi sukses:
+  </p>
+
+  <div class="code-card">
+    <div class="code-header">
+      <span>lib/viewmodels/report_viewmodel.dart (Baris 183–251)</span>
+      <span class="tag">MVVM StateNotifier • Async Loading / Success / Error / Draft Fallback</span>
+    </div>
+    <pre class="code-block"><span class="ty">Future</span>&lt;<span class="kw">void</span>&gt; <span class="fn">submitReport</span>(<span class="ty">String</span> userId) <span class="kw">async</span> {
+  <span class="kw">if</span> (state.selectedPhotos.isEmpty) {
+    state = state.<span class="fn">copyWith</span>(errorMessage: <span class="st">'Minimal 1 foto bukti penemuan wajib disertakan.'</span>);
+    <span class="kw">return</span>;
+  }
+  <span class="kw">if</span> (state.latitude == <span class="kw">null</span> || state.longitude == <span class="kw">null</span>) {
+    state = state.<span class="fn">copyWith</span>(errorMessage: <span class="st">'Koordinat lokasi wajib ditentukan.'</span>);
+    <span class="kw">return</span>;
+  }
+  <span class="kw">if</span> (!<span class="ty">BBoxValidator</span>.<span class="fn">isInBintanWaters</span>(state.latitude!, state.longitude!)) {
+    state = state.<span class="fn">copyWith</span>(
+      errorMessage: <span class="st">'Koordinat lokasi di luar perairan Pulau Bintan. Silakan perbaiki titik lokasi.'</span>,
+    );
+    <span class="kw">return</span>;
+  }
+
+  <span class="cm">// Transisi ke LOADING STATE</span>
+  state = state.<span class="fn">copyWith</span>(isLoading: <span class="kw">true</span>, errorMessage: <span class="kw">null</span>, uploadProgress: 0.0);
+
+  <span class="kw">try</span> {
+    <span class="kw">await</span> _reportRepository.<span class="fn">submitReport</span>(
+      userId: userId,
+      idBiota: state.isUnknownBiota ? <span class="kw">null</span> : state.selectedBiota?.id,
+      namaLokalBiota: state.isUnknownBiota ? <span class="st">'Belum diketahui'</span> : state.selectedBiota?.namaLokal,
+      jumlahIndividu: state.jumlahIndividu, kondisi: state.kondisi, catatan: state.catatan,
+      latitude: state.latitude!, longitude: state.longitude!,
+      waktuPengamatan: state.waktuPengamatan, photoFiles: state.selectedPhotos,
+      onUploadProgress: (progress) =&gt; state = state.<span class="fn">copyWith</span>(uploadProgress: progress),
+    );
+    <span class="cm">// Transisi ke SUCCESS STATE</span>
+    state = state.<span class="fn">copyWith</span>(isLoading: <span class="kw">false</span>, isSuccess: <span class="kw">true</span>);
+  } <span class="kw">on</span> <span class="ty">DailyQuotaExceededException</span> <span class="kw">catch</span> (e) {
+    <span class="cm">// Fallback otomatis ke DRAF LOKAL saat kuota harian (10 laporan/hari WIB) penuh</span>
+    state = state.<span class="fn">copyWith</span>(isLoading: <span class="kw">false</span>, savedAsDraft: <span class="kw">true</span>, errorMessage: e.message);
+  } <span class="kw">catch</span> (e) {
+    <span class="cm">// Transisi ke ERROR STATE dengan pesan terformat</span>
+    state = state.<span class="fn">copyWith</span>(
+      isLoading: <span class="kw">false</span>,
+      errorMessage: e.<span class="fn">toString</span>().<span class="fn">replaceFirst</span>(<span class="st">'Exception: '</span>, <span class="st">''</span>),
+    );
+  }
+}</pre>
+  </div>
+
+  <!-- BAGIAN 4: INDIKATOR 3 (20%) -->
+  <h2 class="section-title">
+    <span>4. Indikator 3: Local Persistence / Cache + Mobile Capability (Bobot 20%)</span>
+    <span class="level-pill">Level 4 • 20%</span>
+  </h2>
+
+  <div class="criteria-box">
+    <strong>Target Level 4:</strong> Penyimpanan lokal (<em>local persistence/cache</em>) bekerja secara nyata dan kapabilitas perangkat mobile relevan serta terintegrasi dengan baik.
+  </div>
+
+  <div class="two-col">
+    <div class="info-card">
+      <h4>A. 3 Lapis Local Persistence &amp; Offline Cache</h4>
+      <p>
+        1. <strong>SQLite (<code>sqflite</code>)</strong>: Menyimpan tabel <code>draf_laporan</code>, <code>draf_foto</code>, <code>katalog_cache</code>, <code>progres_level_kuis</code>, dan <code>lencana_pengguna</code>.<br/>
+        2. <strong>SharedPreferences</strong>: Menyimpan preferensi tema gelap/terang &amp; sinkronisasi lokal.<br/>
+        3. <strong>FlutterSecureStorage</strong>: Menyimpan token sesi terenkripsi.
+      </p>
+    </div>
+    <div class="info-card">
+      <h4>B. 5 Kapabilitas Perangkat Mobile</h4>
+      <p>
+        1. <strong>Sensor GPS (<code>geolocator</code>)</strong> + Validasi Perairan Bintan.<br/>
+        2. <strong>Kamera &amp; Galeri (<code>image_picker</code>)</strong> + Kompresi Foto.<br/>
+        3. <strong>Sensor Jaringan (<code>connectivity_plus</code>)</strong> Real-Time.<br/>
+        4. <strong>Push Notification (<code>firebase_messaging</code>)</strong>.<br/>
+        5. <strong>Peta Interaktif (<code>flutter_map</code>)</strong> Grid Sebaran Biota.
+      </p>
+    </div>
+  </div>
+
+  <h3 class="sub-title">4.1 Cuplikan Kodingan Local Persistence SQLite (Draf Laporan Offline &amp; Cache Katalog)</h3>
+  <div class="code-card">
+    <div class="code-header">
+      <span>lib/core/services/local_database_service.dart (Baris 143–178)</span>
+      <span class="tag">SQLite Transaction • Max 20 Offline Drafts</span>
+    </div>
+    <pre class="code-block"><span class="ty">Future</span>&lt;<span class="ty">bool</span>&gt; <span class="fn">saveDraft</span>(<span class="ty">DraftReportModel</span> draft, <span class="ty">List</span>&lt;<span class="ty">String</span>&gt; photoPaths) <span class="kw">async</span> {
+  <span class="kw">final</span> db = <span class="kw">await</span> database;
+
+  <span class="cm">// Validasi batas maksimal 20 draf laporan offline per perangkat</span>
+  <span class="kw">final</span> count = <span class="ty">Sqflite</span>.<span class="fn">firstIntValue</span>(
+    <span class="kw">await</span> db.<span class="fn">rawQuery</span>(<span class="st">'SELECT COUNT(*) FROM draf_laporan WHERE status != ?'</span>, [<span class="st">'kedaluwarsa'</span>]),
+  ) ?? 0;
+
+  <span class="kw">if</span> (count &gt;= <span class="ty">AppConstants</span>.maxDraftsPerDevice) {
+    <span class="kw">throw</span> <span class="ty">Exception</span>(<span class="st">'Batas draft lokal tercapai (maksimal 20 draft per perangkat).'</span>);
+  }
+
+  <span class="cm">// Simpan draf laporan beserta path foto lokal dalam transaksi SQLite atomik</span>
+  <span class="kw">return</span> <span class="kw">await</span> db.<span class="fn">transaction</span>((txn) <span class="kw">async</span> {
+    <span class="kw">await</span> txn.<span class="fn">insert</span>(<span class="st">'draf_laporan'</span>, draft.<span class="fn">toSqlite</span>(), conflictAlgorithm: <span class="ty">ConflictAlgorithm</span>.replace);
+    <span class="kw">for</span> (<span class="ty">int</span> i = 0; i &lt; photoPaths.length; i++) {
+      <span class="kw">await</span> txn.<span class="fn">insert</span>(<span class="st">'draf_foto'</span>, {
+        <span class="st">'id'</span>: <span class="st">'${draft.id}_photo_$i'</span>,
+        <span class="st">'id_draft'</span>: draft.id,
+        <span class="st">'local_path'</span>: photoPaths[i],
+        <span class="st">'urutan'</span>: i,
+      }, conflictAlgorithm: <span class="ty">ConflictAlgorithm</span>.replace);
+    }
+    <span class="kw">return</span> <span class="kw">true</span>;
+  });
+}</pre>
+  </div>
+
+  <h3 class="sub-title">4.2 Cuplikan Kodingan Mobile Capability — Sensor GPS &amp; Validasi Bounding Box Bintan</h3>
+  <div class="code-card">
+    <div class="code-header">
+      <span>lib/data/services/location_service.dart (Baris 55–85)</span>
+      <span class="tag">Mobile GPS Capability • Geolocator • Geospatial Validation</span>
+    </div>
+    <pre class="code-block"><span class="kw">@override</span>
+<span class="ty">Future</span>&lt;<span class="ty">LocationResult</span>?&gt; <span class="fn">getCurrentGpsLocation</span>() <span class="kw">async</span> {
+  <span class="kw">final</span> hasPermission = <span class="kw">await</span> <span class="fn">checkAndRequestPermission</span>();
+  <span class="kw">if</span> (!hasPermission) <span class="kw">return</span> <span class="kw">null</span>;
+
+  <span class="kw">try</span> {
+    <span class="kw">final</span> position = <span class="kw">await</span> <span class="ty">Geolocator</span>.<span class="fn">getCurrentPosition</span>(
+      locationSettings: <span class="kw">const</span> <span class="ty">LocationSettings</span>(
+        accuracy: <span class="ty">LocationAccuracy</span>.high,
+        timeLimit: <span class="ty">Duration</span>(seconds: 15),
+      ),
+    );
+    <span class="kw">final</span> lat = position.latitude;
+    <span class="kw">final</span> lng = position.longitude;
+    <span class="cm">// Validasi apakah koordinat GPS berada di perairan Pulau Bintan (0.5-1.6 LU, 103.8-105.0 BT)</span>
+    <span class="kw">final</span> inBintan = <span class="ty">BBoxValidator</span>.<span class="fn">isInBintanWaters</span>(lat, lng);
+
+    <span class="kw">return</span> <span class="ty">LocationResult</span>(
+      latitude: lat, longitude: lng, isFromGps: <span class="kw">true</span>, isInBintan: inBintan,
+      errorMessage: inBintan ? <span class="kw">null</span> : <span class="st">'Posisi GPS berada di luar batas perairan Bintan.'</span>,
+    );
+  } <span class="kw">catch</span> (e) {
+    <span class="kw">return</span> <span class="kw">null</span>;
+  }
+}</pre>
+  </div>
+
+  <!-- BAGIAN 5: INDIKATOR 4 (15%) -->
+  <h2 class="section-title">
+    <span>5. Indikator 4: Auth &amp; Security Basics (Bobot 15%)</span>
+    <span class="level-pill">Level 4 • 15%</span>
+  </h2>
+
+  <div class="criteria-box">
+    <strong>Target Level 4:</strong> Autentikasi &amp; otorisasi (RBAC), pengelolaan token/secret, komunikasi HTTPS, serta aturan keamanan backend (<em>Security Rules</em>) diterapkan sesuai konteks konservasi.
+  </div>
+
+  <h3 class="sub-title">5.1 Re-Autentikasi &amp; Anonimisasi Data Laporan Saat Hapus Akun (Pelindungan Data Pribadi)</h3>
+  <p>
+    Saat pengguna menghapus akunnya, sistem mewajibkan <strong>re-autentikasi kata sandi</strong>, menghapus seluruh data pribadi &amp; laporan yang belum terverifikasi, namun <strong>tetap mempertahankan laporan yang sudah Terverifikasi untuk kepentingan sains konservasi dengan melepaskan identitas pelapor (<code>id_pengguna = null</code>)</strong>:
+  </p>
+
+  <div class="code-card">
+    <div class="code-header">
+      <span>lib/data/repositories/auth_repository.dart (Baris 112–127)</span>
+      <span class="tag">Firebase Auth • Re-Authentication • Data Anonymization</span>
+    </div>
+    <pre class="code-block"><span class="kw">@override</span>
+<span class="ty">Future</span>&lt;<span class="kw">void</span>&gt; <span class="fn">deleteAccount</span>({<span class="kw">required</span> <span class="ty">String</span> password}) <span class="kw">async</span> {
+  <span class="kw">final</span> user = currentUser;
+  <span class="kw">if</span> (user == <span class="kw">null</span>) <span class="kw">return</span>;
+
+  <span class="cm">// 1. Re-autentikasi kredensial kata sandi pengguna aktif</span>
+  <span class="kw">await</span> _authService.<span class="fn">deleteAccount</span>(password: password);
+
+  <span class="cm">// 2. Anonimisasi laporan terverifikasi (id_pengguna = null) &amp; hapus dokumen pribadi di Firestore</span>
+  <span class="kw">await</span> _firestoreService.<span class="fn">anonymizeAndCleanUserData</span>(user.uid);
+
+  <span class="cm">// 3. Bersihkan cache dan draf pada database SQLite lokal</span>
+  <span class="kw">await</span> _localDb.<span class="fn">clearUserData</span>();
+
+  <span class="cm">// 4. Hapus akun dari Firebase Authentication</span>
+  <span class="kw">await</span> user.<span class="fn">delete</span>();
+}</pre>
+  </div>
+
+  <h3 class="sub-title">5.2 Firestore Backend Security Rules (RBAC Admin vs Pelapor &amp; Proteksi Koordinat Presisi)</h3>
+  <p>
+    Aturan keamanan di sisi server (<code>firestore.rules</code>) memastikan pengguna biasa tidak dapat memalsukan peran menjadi Admin, membatasi kuota maksimal 10 laporan per hari WIB, serta merahasiakan koleksi <code>LokasiTepat</code> agar koordinat presisi satwa dilindungi hanya dapat dibaca oleh pelapor aslinya dan Admin verifikator:
+  </p>
+
+  <div class="code-card">
+    <div class="code-header">
+      <span>firestore.rules (Baris 14–120)</span>
+      <span class="tag">Firestore Security Rules • RBAC • Wildlife Coordinate Protection</span>
+    </div>
+    <pre class="code-block"><span class="kw">function</span> <span class="fn">isAdmin</span>() {
+  <span class="kw">return</span> <span class="fn">isAuthenticated</span>() &amp;&amp;
+    (request.auth.token.admin == <span class="kw">true</span> ||
+     <span class="fn">get</span>(/databases/$(database)/documents/Pengguna/$(request.auth.uid)).data.peran == <span class="st">'admin'</span>);
+}
+
+<span class="cm">// Koleksi LaporanPublik: Semua pengguna terautentikasi dapat melihat peta grid publik,</span>
+<span class="cm">// namun HANYA Admin yang dapat menulis/memverifikasi laporan ke peta publik.</span>
+match /LaporanPublik/{reportId} {
+  allow read: <span class="kw">if</span> <span class="fn">isAuthenticated</span>();
+  allow write: <span class="kw">if</span> <span class="fn">isAdmin</span>();
+}
+
+<span class="cm">// Koleksi LokasiTepat: Koordinat GPS presisi DILARANG diakses publik demi mencegah</span>
+<span class="cm">// perburuan satwa langka; hanya pelapor pemilik laporan &amp; Admin yang diizinkan membaca.</span>
+match /LokasiTepat/{reportId} {
+  allow read: <span class="kw">if</span> <span class="fn">isAdmin</span>() ||
+    (<span class="fn">isAuthenticated</span>() &amp;&amp;
+     <span class="fn">get</span>(/databases/$(database)/documents/LaporanBiota/$(reportId)).data.id_pengguna == request.auth.uid);
+  allow create: <span class="kw">if</span> <span class="fn">isAccountActive</span>();
+  allow update: <span class="kw">if</span> <span class="kw">false</span>; <span class="cm">// Koordinat presisi tidak boleh dimanipulasi setelah direkam</span>
+}</pre>
+  </div>
+
+  <!-- BAGIAN 6: INDIKATOR 5 (10%) -->
+  <h2 class="section-title">
+    <span>6. Indikator 5: Integration Evidence &amp; Verification (Bobot 10%)</span>
+    <span class="level-pill">Level 4 • 10%</span>
+  </h2>
+
+  <div class="criteria-box">
+    <strong>Target Level 4:</strong> Evidence integrasi lengkap, <em>reproducible</em> (dapat diuji ulang secara konsisten), dan seluruh <em>acceptance criteria</em> terverifikasi.
+  </div>
+
+  <h3 class="sub-title">6.1 Hasil Pengujian Otomatis (43/43 Unit &amp; Widget Tests Lolos + 0 Analyzer Issues)</h3>
+  <div class="code-card">
+    <div class="code-header">
+      <span>Terminal Verification Log — flutter analyze &amp; flutter test</span>
+      <span class="tag">100% Pass • Reproducible Verification</span>
+    </div>
+    <pre class="code-block">$ flutter analyze
+Analyzing seaward...
+No issues found! (0 errors, 0 warnings)
+
+$ flutter test
+00:00 +05: test/unit/bbox_validator_test.dart: Bintan Bounding Box Validation (0.5-1.6 LU, 103.8-105.0 BT) [PASS]
+00:00 +10: test/unit/draft_rules_test.dart: Offline Draft Rules (max 20 drafts, 30 days expiration, SQLite map) [PASS]
+00:00 +15: test/unit/grid_rounding_test.dart: Grid Coordinates Calculation (0.1 deg privacy grid rounding) [PASS]
+00:00 +19: test/unit/marine_weather_test.dart: MarineWeatherModel Open-Meteo REST API JSON parsing &amp; fallback [PASS]
+00:00 +26: test/unit/quiz_level_system_test.dart: 10-Level Quiz System (100 unique questions &amp; badge unlock) [PASS]
+00:00 +34: test/unit/validators_test.dart: Input Validation Rules (email, password, count 1-999, photos 1-3) [PASS]
+00:00 +39: test/unit/wib_time_test.dart: WIB (UTC+7) Date &amp; Daily Quota Rollover Utilities [PASS]
+00:01 +41: test/widget/catalog_widget_test.dart: Catalog screen search bar &amp; category filter chips [PASS]
+00:01 +42: test/widget/login_widget_test.dart: Login Screen renders all fields and validates empty inputs [PASS]
+00:02 +43: test/widget/report_form_widget_test.dart: Report Form renders and rejects submission without photo [PASS]
+00:02 +43: All tests passed!
+
+$ flutter build apk --release
+√ Built build\app\outputs\flutter-apk\app-release.apk (72.6MB)</pre>
+  </div>
+
+  <h3 class="sub-title">6.2 Daftar Skenario Demo Presentasi Phase 3 (Panduan Tim Saat Sidang/Review)</h3>
+  <ul>
+    <li><strong>Langkah 1 (Auth &amp; RBAC - 15%)</strong>: Tunjukkan login akun Pelapor dan akun Admin (<code>admin@seaward.id</code>). Tunjukkan bahwa tombol <em>Panel Administrator</em> hanya muncul pada akun ber-peran Admin.</li>
+    <li><strong>Langkah 2 (REST API &amp; Async State - 30% &amp; 25%)</strong>: Tunjukkan kartu <em>Kondisi Laut Pulau Bintan</em> di Beranda yang memuat data tinggi gelombang dan angin secara <em>real-time</em> dari REST API Open-Meteo.</li>
+    <li><strong>Langkah 3 (Mobile Capability &amp; Local Persistence - 20%)</strong>: Buka halaman <em>Lapor Temuan</em>, tunjukkan indikator 3 langkah interaktif yang menyala (<em>1 Data Temuan — 2 Lokasi — 3 Konfirmasi</em>), ambil foto kamera/galeri, tekan tombol <em>Ambil GPS</em>, dan tunjukkan penyimpanan ke Cloud Firestore maupun <em>Draf Offline SQLite</em>.</li>
+    <li><strong>Langkah 4 (End-to-End Verification &amp; Live Notification - 10%)</strong>: Masuk ke <em>Panel Administrator</em>, verifikasi laporan yang baru dikirim, lalu tunjukkan notifikasi <em>real-time</em> yang langsung muncul di perangkat serta tombol diagnostik <em>Tes Analytics</em> &amp; <em>Tes Push Notif</em> pada menu <em>Profil &rarr; Pengaturan</em>.</li>
+  </ul>
+
+  <div class="footer-note">
+    Dokumen Evidence Rubrik Phase 3 — Proyek <strong>SeaWard v1.0.0</strong> • BPSPL Padang Satker Tanjungpinang • Kepulauan Riau
+  </div>
+
+</body>
+</html>

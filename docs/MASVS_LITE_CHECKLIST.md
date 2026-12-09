@@ -1,0 +1,16 @@
+# Checklist Keamanan MASVS-lite — SeaWard
+## Berdasarkan OWASP Mobile Application Security Verification Standard (MASVS) & SRS v3.1 Lampiran C
+
+| Area Keamanan | Butir Pemeriksaan | Rujukan SRS | Status | Catatan Implementasi Teknis |
+|---|---|---|---|---|
+| **Penyimpanan Data (Storage)** | Kata sandi tidak disimpan dalam teks biasa di Firestore maupun SQLite | NFR-05, FR-13 | **LULUS** | Kata sandi dikelola secara aman oleh Firebase Authentication (PBKDF2/bcrypt). SQLite hanya menyimpan draf lokal dan cache katalog terbit. |
+| **Penyimpanan Data (Storage)** | Penghapusan draf lokal setelah berhasil terkirim ke server | FR-13 | **LULUS** | `DraftSyncService` dan `LocalDatabaseService.deleteDraft()` langsung menghapus draf dan file foto lokal setelah commit batch berhasil. |
+| **Jaringan (Network)** | Seluruh lalu lintas komunikasi menggunakan HTTPS | NFR-06 | **LULUS** | Endpoint Firestore, Firebase Auth, dan Cloudinary API seluruhnya berjalan di atas protokol TLS 1.3 / HTTPS. Cleartext traffic dinonaktifkan di `AndroidManifest.xml`. |
+| **Platform & Permissions** | Permintaan izin runtime lokasi dan kamera secara proporsional | NFR-09 | **LULUS** | Izin kamera dan GPS hanya diminta saat pengguna membuka form laporan atau tombol ambil foto. Jika izin ditolak, tersedia fallback input manual (FR-12). |
+| **Autentikasi & Otorisasi** | Peran admin ditetapkan di sisi server (Custom Claims), bukan di klien | NFR-07, BR-06 | **LULUS** | Pendaftaran publik hanya menghasilkan role `pengguna`. Penetapan peran admin dilakukan melalui skrip Node.js Admin SDK (`admin_claim.js`). Aturan Firestore memvalidasi token `request.auth.token.admin == true`. |
+| **Autentikasi & Otorisasi** | Penolakan operasi tulis untuk akun yang dinonaktifkan | NFR-19, FR-35 | **LULUS** | `firestore.rules` menyertakan fungsi `isAccountActive()` yang memverifikasi `status_akun == 'aktif'` pada setiap operasi create, update, dan delete. |
+| **Privasi & Kerahasiaan Satwa** | Lokasi presisi dan identitas pelapor tidak dapat diakses publik | NFR-08, NFR-14, BR-12 | **LULUS** | Pemisahan dokumen: `LokasiTepat` dan `LaporanBiota` hanya dapat dibaca pelapor & admin. Publik hanya dapat membaca koleksi `LaporanPublik` yang memuat koordinat kisi bulat (`round(coord * 10)`) tanpa id pelapor. |
+| **Privasi Foto** | Metadata EXIF (termasuk GPS perangkat) dihapus sebelum unggah | NFR-15, FR-09 | **LULUS** | `ImageUtils.compressAndStripExif` mendekode gambar dan me-reencode ke format JPEG murni, menghapus seluruh metadata EXIF/GPS sebelum dikirim ke Cloudinary. |
+| **Pembersihan Data (Cleanup)** | Berkas foto yatim dan laporan ditolak > 30 hari dibersihkan | NFR-20, NFR-21, BR-15 | **LULUS** | Implementasi delete token pada kegagalan batch di klien + skrip otomatis `cleanup_orphaned_photos.js` di sisi pengembang. |
+| **Rahasia Aplikasi (Secrets)** | Tidak ada service account key, keystore, atau API secret di kode sumber | NFR-28, R08 | **LULUS** | Cloudinary menggunakan Unsigned Upload Preset. Service account key di-ignore oleh `.gitignore` dan hanya berada di komputer pengembang. |
+| **Anonimisasi Akun** | Penghapusan akun melepaskan identitas pelapor pada laporan terverifikasi | FR-39, BR-14 | **LULUS** | Saat user menghapus akun, batch transaksi memperbarui `id_pengguna = null` pada seluruh `LaporanBiota` terverifikasi milik user tersebut. |

@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "979557266340",
+    "project_id": "seaward-bintan",
+    "storage_bucket": "seaward-bintan.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:979557266340:android:cd5f42ebfd9b99b2294731",
+        "android_client_info": {
+          "package_name": "com.umrah.seaward"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "979557266340-v3co0730vlfpabhhfs6oru9t7kcue9ek.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.umrah.seaward",
+            "certificate_hash": "685d369858ec3c5858823f75eaa9c1cc8ca671b5"
+          }
+        },
+        {
+          "client_id": "979557266340-ftnm23h2hoqo10r6a40ace24n60bicf9.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBiaiW0pKDXjz8_-SImfrGfXkZ5t67AvQs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "979557266340-ftnm23h2hoqo10r6a40ace24n60bicf9.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,53 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "LaporanBiota",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "id_pengguna", "order": "ASCENDING" },
+        { "fieldPath": "waktu_pengamatan", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "LaporanBiota",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status_verifikasi", "order": "ASCENDING" },
+        { "fieldPath": "waktu_pengamatan", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "Biota",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status_publikasi", "order": "ASCENDING" },
+        { "fieldPath": "dihapus", "order": "ASCENDING" },
+        { "fieldPath": "nama_lokal", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "Biota",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "waktu_diubah", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "HasilKuis",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "id_pengguna", "order": "ASCENDING" },
+        { "fieldPath": "waktu_selesai", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "Notifikasi",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "id_pengguna", "order": "ASCENDING" },
+        { "fieldPath": "waktu", "order": "DESCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

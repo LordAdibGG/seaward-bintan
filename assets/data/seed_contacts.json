@@ -1,0 +1,20 @@
+[
+  {
+    "id": "contact_001",
+    "nama_instansi": "BKSDA Kepulauan Riau",
+    "nomor_telepon": "0771-7001555",
+    "keterangan": "Balai Konservasi Sumber Daya Alam Kepulauan Riau. Hubungi untuk pelaporan penemuan satwa dilindungi, satwa terluka, atau terdampar."
+  },
+  {
+    "id": "contact_002",
+    "nama_instansi": "Dinas Kelautan dan Perikanan Provinsi Kepulauan Riau",
+    "nomor_telepon": "0771-4575043",
+    "keterangan": "Dinas yang membidangi kelautan dan perikanan di tingkat provinsi Kepulauan Riau."
+  },
+  {
+    "id": "contact_003",
+    "nama_instansi": "Dinas Lingkungan Hidup Kabupaten Bintan",
+    "nomor_telepon": "0771-81559",
+    "keterangan": "Instansi pemerintah daerah yang menangani urusan lingkungan hidup di Kabupaten Bintan. [CATATAN: Nomor telepon ini adalah data contoh dan perlu diverifikasi]"
+  }
+]
