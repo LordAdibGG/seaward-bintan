@@ -54,3 +54,8 @@ backend/serviceAccountKey.json
 backend/*.log
 .env
 
+# Build artifacts & large binaries
+*.apk
+*.aab
+android/.gradle/
+

@@ -1,7 +1,7 @@
 import os
 from PIL import Image
 
-ASSETS_DIR = r"C:\Users\muham\.gemini\antigravity\scratch\seaward\assets\images"
+ASSETS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets", "images"))
 MAX_DIM = 1280
 QUALITY = 82
 

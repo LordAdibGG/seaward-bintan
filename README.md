@@ -107,7 +107,7 @@ lib/
 ### B. Langkah Instalasi Dependency
 Buka terminal pada direktori proyek:
 ```bash
-cd C:\Users\muham\.gemini\antigravity\scratch\seaward
+cd seaward
 flutter pub get
 ```
 

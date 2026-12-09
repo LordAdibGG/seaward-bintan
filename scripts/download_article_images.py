@@ -77,7 +77,7 @@ HEADERS = {
     'User-Agent': 'SeaWardConservationApp/1.0 (muhammad.educational.project@umrah.ac.id)'
 }
 
-OUTPUT_DIR = r"C:\Users\muham\.gemini\antigravity\scratch\seaward\assets\images"
+OUTPUT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets", "images"))
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 def get_file_url(filename):

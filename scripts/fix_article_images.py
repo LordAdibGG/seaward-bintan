@@ -1,8 +1,10 @@
 import json
+import os
 import urllib.request
 import urllib.parse
 
-HEADERS = {'User-Agent': 'SeaWardBot/1.0 (muhammad.educational.project@umrah.ac.id)'}
+HEADERS = {'User-Agent': 'SeaWardConservation/1.0 (muhammad.educational.project@umrah.ac.id)'}
+ASSETS_IMAGES_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'assets', 'images'))
 
 def dl(title, out):
     api = f'https://commons.wikimedia.org/w/api.php?action=query&titles={urllib.parse.quote(title)}&prop=imageinfo&iiprop=url&format=json'
@@ -16,5 +18,5 @@ def dl(title, out):
             f.write(r2.read())
     print(f'Done {out} from {title}')
 
-dl('File:Scuba diver and turtle in the Red Sea.jpg', r'C:\Users\muham\.gemini\antigravity\scratch\seaward\assets\images\article_003.jpg')
-dl("File:Aerial of SE Misool's Balbulol Islands.jpg", r'C:\Users\muham\.gemini\antigravity\scratch\seaward\assets\images\article_010.jpg')
+dl('File:Scuba diver and turtle in the Red Sea.jpg', os.path.join(ASSETS_IMAGES_DIR, 'article_003.jpg'))
+dl("File:Aerial of SE Misool's Balbulol Islands.jpg", os.path.join(ASSETS_IMAGES_DIR, 'article_010.jpg'))

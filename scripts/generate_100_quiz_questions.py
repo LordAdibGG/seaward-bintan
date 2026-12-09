@@ -1069,7 +1069,7 @@ levels_data = [
     }
 ]
 
-output_path = r"C:\Users\muham\.gemini\antigravity\scratch\seaward\assets\data\seed_quizzes.json"
+output_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets", "data", "seed_quizzes.json"))
 
 with open(output_path, "w", encoding="utf-8") as f:
     json.dump(levels_data, f, ensure_ascii=False, indent=2)
