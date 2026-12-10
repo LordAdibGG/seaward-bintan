@@ -1,7 +1,9 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:seaward/core/providers/app_providers.dart';
+import 'package:seaward/core/services/firebase_suite_service.dart';
 import 'package:seaward/data/models/biota_model.dart';
 import 'package:seaward/data/models/quiz_model.dart';
 import 'package:seaward/data/models/report_model.dart';
@@ -40,45 +42,109 @@ import 'package:seaward/presentation/screens/report/report_history_screen.dart';
 import 'package:seaward/presentation/screens/splash/splash_screen.dart';
 import 'package:seaward/presentation/widgets/main_scaffold_shell.dart';
 
+/// Snapshot minimal status autentikasi & peran yang benar-benar memengaruhi
+/// keputusan redirect [GoRouter]. Perubahan data non-routing (seperti saldo poin
+/// atau nama profil) tidak memicu refresh router sehingga tidak mengganggu
+/// transisi pop/back navigasi.
+typedef RouterAuthGuardState = ({
+  String? uid,
+  bool? isAdmin,
+  bool? isActive,
+});
+
+final routerAuthGuardProvider = Provider<RouterAuthGuardState>((ref) {
+  final authUser = ref.watch(authStateStreamProvider).valueOrNull;
+  final profile = ref.watch(currentUserProfileProvider).valueOrNull;
+  return (
+    uid: authUser?.uid,
+    isAdmin: profile?.isAdmin,
+    isActive: profile?.isActive,
+  );
+});
+
+class RouterRefreshNotifier extends ChangeNotifier {
+  bool _disposed = false;
+  bool _scheduled = false;
+
+  /// Menjadwalkan refresh pada post-frame agar berjalan SETELAH
+  /// `Router._reportRouteInformation` selesai menyinkronkan stack terbaru pasca
+  /// `pop()`, mencegah `GoRouteInformationProvider` mem-parse ulang rute lama.
+  void trigger() {
+    if (_disposed || _scheduled) return;
+    _scheduled = true;
+    final scheduler = SchedulerBinding.instance;
+    scheduler.addPostFrameCallback((_) {
+      _scheduled = false;
+      if (!_disposed) {
+        notifyListeners();
+      }
+    });
+    scheduler.ensureVisualUpdate();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}
+
 final appRouterProvider = Provider<GoRouter>((ref) {
-  final authState = ref.watch(authStateStreamProvider);
-  final userProfile = ref.watch(currentUserProfileProvider);
+  final refreshNotifier = RouterRefreshNotifier();
 
-  return GoRouter(
+  ref.listen<RouterAuthGuardState>(routerAuthGuardProvider, (prev, next) {
+    if (prev != next) {
+      refreshNotifier.trigger();
+    }
+  });
+  ref.onDispose(refreshNotifier.dispose);
+
+  final observer = FirebaseSuiteService.instance.analyticsObserver;
+
+  final router = GoRouter(
     initialLocation: '/splash',
+    refreshListenable: refreshNotifier,
+    observers: observer != null ? [observer] : const [],
     redirect: (context, state) {
+      final authState = ref.read(authStateStreamProvider);
+      final userProfile = ref.read(currentUserProfileProvider);
       final isLoggedIn = authState.valueOrNull != null;
-      final isPublicRoute = state.matchedLocation == '/splash' ||
-          state.matchedLocation == '/onboarding' ||
-          state.matchedLocation == '/login' ||
-          state.matchedLocation == '/register' ||
-          state.matchedLocation == '/forgot-password' ||
-          state.matchedLocation == '/privacy-policy';
+      final loc = state.matchedLocation;
 
-      // 1. If on splash screen, don't redirect (let splash handle animation)
-      if (state.matchedLocation == '/splash') {
+      final isPublicRoute = loc == '/splash' ||
+          loc == '/onboarding' ||
+          loc == '/login' ||
+          loc == '/register' ||
+          loc == '/forgot-password' ||
+          loc == '/privacy-policy';
+
+      // 1. Biarkan splash menangani animasi & navigasi awal
+      if (loc == '/splash') {
         return null;
       }
 
-      // 2. If not logged in and trying to access protected screen
+      // 2. Belum login tapi mencoba mengakses rute terproteksi
       if (!isLoggedIn && !isPublicRoute) {
         return '/login';
       }
 
-      // 3. If logged in and on auth screen, route admin -> /admin/dashboard, user -> /home
-      if (isLoggedIn &&
-          (state.matchedLocation == '/login' ||
-              state.matchedLocation == '/register')) {
-        final isAdmin = userProfile.valueOrNull?.isAdmin ?? false;
+      final profile = userProfile.valueOrNull;
+
+      // 3. Blokir akun nonaktif dari seluruh rute terproteksi
+      if (isLoggedIn && profile != null && !profile.isActive && !isPublicRoute) {
+        return '/login';
+      }
+
+      // 4. Sudah login dan masih berada di halaman auth
+      if (isLoggedIn && (loc == '/login' || loc == '/register')) {
+        if (profile != null && !profile.isActive) return null;
+        final isAdmin = profile?.isAdmin ?? false;
         return isAdmin ? '/admin/dashboard' : '/home';
       }
 
-      // 4. Admin routes protection (NFR-07, FR-05): wait if profile is still loading
-      if (state.matchedLocation.startsWith('/admin')) {
-        if (userProfile.isLoading) {
-          return null;
-        }
-        final isAdmin = userProfile.valueOrNull?.isAdmin ?? false;
+      // 5. Proteksi ketat rute /admin/* (izinkan saat reload hanya jika profil sebelumnya sudah admin)
+      if (loc.startsWith('/admin')) {
+        final isAdmin = profile?.isAdmin ?? false;
         if (!isAdmin) {
           return '/home';
         }
@@ -301,4 +367,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+
+  ref.onDispose(router.dispose);
+  return router;
 });

@@ -9,6 +9,7 @@ import 'package:seaward/core/theme/app_colors.dart';
 import 'package:seaward/core/theme/app_spacing.dart';
 import 'package:seaward/core/theme/app_text_styles.dart';
 import 'package:seaward/data/models/quiz_model.dart';
+import 'package:seaward/viewmodels/points_admin_viewmodel.dart';
 import 'package:seaward/viewmodels/quiz_viewmodel.dart';
 
 class QuizListScreen extends ConsumerStatefulWidget {
@@ -21,6 +22,10 @@ class QuizListScreen extends ConsumerStatefulWidget {
 class _QuizListScreenState extends ConsumerState<QuizListScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
+  final Set<String> _syncedRewardKeys = {};
+  bool _isSyncingMissedRewards = false;
+  bool _hasScheduledRewardSync = false;
+  DateTime? _lastRewardSyncFailedAt;
 
   @override
   void initState() {
@@ -30,6 +35,95 @@ class _QuizListScreenState extends ConsumerState<QuizListScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(quizRepositoryProvider).seedInitialQuizzesIfEmpty();
     });
+  }
+
+  bool _isLevelCompleted(QuizLevelProgressModel p) {
+    return p.isCompleted ||
+        AppConstants.isQuizScorePassing(
+          p.highestScore,
+          AppConstants.quizQuestionsPerLevel,
+        );
+  }
+
+  /// Menyinkronkan hadiah poin (+20/level) secara idempoten untuk level kuis
+  /// yang sebelumnya diselesaikan saat offline atau sebelum server poin aktif.
+  Future<void> _syncMissedQuizRewards(
+    String userId,
+    List<QuizLevelProgressModel> progressList, {
+    bool forceRetry = false,
+  }) async {
+    if (userId == 'local_guest_user' || _isSyncingMissedRewards) return;
+    if (!forceRetry &&
+        _lastRewardSyncFailedAt != null &&
+        DateTime.now().difference(_lastRewardSyncFailedAt!) <
+            const Duration(seconds: 15)) {
+      return;
+    }
+
+    final pendingLevels = progressList
+        .where(
+          (p) =>
+              _isLevelCompleted(p) &&
+              !_syncedRewardKeys.contains('$userId:lvl_${p.level}'),
+        )
+        .toList()
+      ..sort((a, b) => a.level.compareTo(b.level));
+
+    if (pendingLevels.isEmpty) return;
+
+    _isSyncingMissedRewards = true;
+    var totalPointsAdded = 0;
+    var hadFailure = false;
+
+    try {
+      final pointsRepo = ref.read(pointsAdminRepositoryProvider);
+      for (final progress in pendingLevels) {
+        final key = '$userId:lvl_${progress.level}';
+        final badgeTitle =
+            AppConstants.quizLevelBadges[progress.level] ??
+            'Level ${progress.level}';
+        try {
+          final result = await pointsRepo.claimActivityPointsDetailed(
+            type: 'quiz_reward',
+            amount: 20,
+            reason:
+                'Menyelesaikan Kuis Level ${progress.level} ($badgeTitle)',
+            referenceId: 'quiz_lvl_${progress.level}',
+          );
+          _syncedRewardKeys.add(key);
+          if (result.amountAdded > 0) {
+            totalPointsAdded += result.amountAdded;
+          }
+        } catch (_) {
+          hadFailure = true;
+          break;
+        }
+      }
+
+      if (hadFailure) {
+        _lastRewardSyncFailedAt = DateTime.now();
+      } else {
+        _lastRewardSyncFailedAt = null;
+      }
+
+      if (!mounted) return;
+      if (totalPointsAdded > 0) {
+        ref.invalidate(currentUserProfileProvider);
+        ref.invalidate(userPointSummaryProvider);
+        ref.invalidate(adminStatsProvider);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: AppColors.success,
+            content: Text(
+              'Sinkronisasi poin kuis selesai: +$totalPointsAdded poin tertunda ditambahkan!',
+            ),
+          ),
+        );
+      }
+    } finally {
+      _isSyncingMissedRewards = false;
+    }
   }
 
   String _formatBadgeDate(DateTime date) {
@@ -49,9 +143,12 @@ class _QuizListScreenState extends ConsumerState<QuizListScreen>
   Future<void> _openQuizLevel(QuizModel quiz, String userId) async {
     await context.push('/quiz/${quiz.id}', extra: quiz);
     if (!mounted) return;
-    // Pastikan progres dan lencana langsung diperbarui segera saat kembali dari halaman kuis
+    // Pastikan progres, lencana, dan saldo poin langsung diperbarui segera saat kembali dari kuis
     ref.invalidate(userQuizProgressProvider(userId));
     ref.invalidate(userQuizBadgesProvider(userId));
+    ref.invalidate(currentUserProfileProvider);
+    ref.invalidate(userPointSummaryProvider);
+    ref.invalidate(adminStatsProvider);
   }
 
   void _showLockedLevelReason(BuildContext context, int level) {
@@ -115,17 +212,25 @@ class _QuizListScreenState extends ConsumerState<QuizListScreen>
     final progressList = progressAsync.valueOrNull ?? const [];
     final badgesList = badgesAsync.valueOrNull ?? const [];
 
-    final completedCount = progressList
-        .where(
-          (p) =>
-              p.isCompleted ||
-              AppConstants.isQuizScorePassing(
-                p.highestScore,
-                AppConstants.quizQuestionsPerLevel,
-              ),
-        )
-        .length;
+    final completedCount = progressList.where(_isLevelCompleted).length;
     final badgeCount = badgesList.length;
+
+    final hasUnsyncedCompleted = userId != 'local_guest_user' &&
+        progressList.any(
+          (p) =>
+              _isLevelCompleted(p) &&
+              !_syncedRewardKeys.contains('$userId:lvl_${p.level}'),
+        );
+    if (hasUnsyncedCompleted &&
+        !_isSyncingMissedRewards &&
+        !_hasScheduledRewardSync) {
+      _hasScheduledRewardSync = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _hasScheduledRewardSync = false;
+        if (!mounted) return;
+        _syncMissedQuizRewards(userId, progressList);
+      });
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -147,6 +252,12 @@ class _QuizListScreenState extends ConsumerState<QuizListScreen>
                 await ref
                     .read(quizRepositoryProvider)
                     .seedInitialQuizzesIfEmpty(force: true);
+                _syncedRewardKeys.removeWhere((k) => k.startsWith('$userId:'));
+                await _syncMissedQuizRewards(
+                  userId,
+                  progressList,
+                  forceRetry: true,
+                );
                 ref.invalidate(quizLevelsProvider);
                 ref.invalidate(userQuizProgressProvider(userId));
                 ref.invalidate(userQuizBadgesProvider(userId));
@@ -154,7 +265,7 @@ class _QuizListScreenState extends ConsumerState<QuizListScreen>
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
                       content: Text(
-                        'Berhasil menyinkronkan kuis ke Cloud Firestore!',
+                        'Berhasil menyinkronkan kuis & poin ke server!',
                       ),
                       backgroundColor: AppColors.success,
                     ),

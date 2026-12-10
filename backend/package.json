@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "make-admin": "node scripts/make-admin.js"
+    "make-admin": "node scripts/make-admin.js",
+    "sync-users": "node scripts/sync-firebase-users.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

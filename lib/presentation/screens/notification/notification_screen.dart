@@ -88,6 +88,10 @@ class _NotificationScreenState extends ConsumerState<NotificationScreen> {
     }
 
     if (!mounted) return;
+    if (notification.tipe == 'penarikan') {
+      context.push('/withdrawal-history');
+      return;
+    }
     final reportId = notification.idLaporan;
     if (reportId != null && reportId.trim().isNotEmpty) {
       context.push('/report-detail/${reportId.trim()}');
@@ -165,7 +169,7 @@ class _NotificationScreenState extends ConsumerState<NotificationScreen> {
                     child: Text(
                       unreadCount > 0
                           ? 'Anda memiliki $unreadCount notifikasi belum dibaca. Ketuk item atau pilih "Tandai Semua Dibaca".'
-                          : 'Notifikasi muncul otomatis saat status laporan temuan biota Anda diperbarui.',
+                          : 'Notifikasi muncul otomatis saat status laporan biota atau penarikan poin Anda diperbarui.',
                       style: AppTextStyles.bodySmall.copyWith(
                         color: Theme.of(context).colorScheme.onSurface,
                       ),
@@ -197,18 +201,23 @@ class _NotificationScreenState extends ConsumerState<NotificationScreen> {
                       final n = notifs[index];
                       final isUnread = !n.dibaca;
                       final isStatusReport = n.tipe == 'status_laporan';
-                      final accentColor = isStatusReport
-                          ? AppColors.primaryBlue
-                          : AppColors.warning;
+                      final isWithdrawal = n.tipe == 'penarikan';
+                      final accentColor = isWithdrawal
+                          ? AppColors.secondary
+                          : (isStatusReport
+                              ? AppColors.primaryBlue
+                              : AppColors.warning);
 
                       final cardBg = isUnread
                           ? (isDark
-                              ? AppColors.primaryBlue.withValues(alpha: 0.18)
-                              : const Color(0xFFEAF3FB))
+                              ? accentColor.withValues(alpha: 0.18)
+                              : (isWithdrawal
+                                  ? const Color(0xFFE9F8F2)
+                                  : const Color(0xFFEAF3FB)))
                           : (isDark ? AppColors.surfaceDark : AppColors.surface);
 
                       final borderColor = isUnread
-                          ? AppColors.primaryBlue.withValues(
+                          ? accentColor.withValues(
                               alpha: isDark ? 0.55 : 0.35,
                             )
                           : (isDark
@@ -244,11 +253,15 @@ class _NotificationScreenState extends ConsumerState<NotificationScreen> {
                                     alpha: isUnread ? 0.2 : 0.1,
                                   ),
                                   child: Icon(
-                                    isStatusReport
-                                        ? (isUnread
-                                            ? Icons.notifications_active_rounded
-                                            : Icons.check_circle_outline_rounded)
-                                        : Icons.info_outline_rounded,
+                                    isWithdrawal
+                                        ? Icons.account_balance_wallet_rounded
+                                        : (isStatusReport
+                                            ? (isUnread
+                                                ? Icons
+                                                    .notifications_active_rounded
+                                                : Icons
+                                                    .check_circle_outline_rounded)
+                                            : Icons.info_outline_rounded),
                                     size: 20,
                                     color: isUnread
                                         ? accentColor

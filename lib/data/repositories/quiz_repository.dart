@@ -341,8 +341,21 @@ class QuizRepository implements IQuizRepository {
                 final latestLocal =
                     await _localDb.getQuizLevelProgressList(normalizedUserId);
                 final merged = mergeProgressLists(latestLocal, remoteList);
+                final remoteMap = {for (final r in remoteList) r.level: r};
                 for (final item in merged) {
                   await _localDb.saveQuizLevelProgress(item);
+                  // Outbound sync: jika progres lokal lebih maju dari cloud (selesai saat offline), unggah ke Firestore
+                  final remoteItem = remoteMap[item.level];
+                  final localIsAhead = remoteItem == null ||
+                      item.highestScore > remoteItem.highestScore ||
+                      (item.isCompleted && !remoteItem.isCompleted);
+                  if (localIsAhead && normalizedUserId != 'local_guest_user') {
+                    try {
+                      await fs
+                          .saveLevelProgress(item)
+                          .timeout(const Duration(seconds: 4));
+                    } catch (_) {}
+                  }
                 }
                 if (!outController.isClosed) {
                   outController.add(merged);
@@ -466,5 +479,16 @@ class QuizRepository implements IQuizRepository {
     final prevMatches = progressList.where((p) => p.level == level - 1);
     if (prevMatches.isEmpty) return false;
     return prevMatches.first.isCompleted;
+  }
+
+  void dispose() {
+    for (final ctrl in _progressControllers.values) {
+      if (!ctrl.isClosed) ctrl.close();
+    }
+    _progressControllers.clear();
+    for (final ctrl in _badgeControllers.values) {
+      if (!ctrl.isClosed) ctrl.close();
+    }
+    _badgeControllers.clear();
   }
 }

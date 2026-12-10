@@ -50,14 +50,14 @@ class CatalogState {
     bool? isLoading,
     List<BiotaModel>? biotaList,
     CatalogFilter? filter,
-    List<String> favoriteIds = const [],
+    List<String>? favoriteIds,
     String? errorMessage,
   }) {
     return CatalogState(
       isLoading: isLoading ?? this.isLoading,
       biotaList: biotaList ?? this.biotaList,
       filter: filter ?? this.filter,
-      favoriteIds: favoriteIds,
+      favoriteIds: favoriteIds ?? this.favoriteIds,
       errorMessage: errorMessage,
     );
   }
@@ -65,12 +65,14 @@ class CatalogState {
 
 class CatalogViewModel extends StateNotifier<CatalogState> {
   final IBiotaRepository _biotaRepository;
+  int _loadSeq = 0;
 
   CatalogViewModel(this._biotaRepository) : super(const CatalogState()) {
     loadBiotaList();
   }
 
   Future<void> loadBiotaList() async {
+    final seq = ++_loadSeq;
     state = state.copyWith(isLoading: true, errorMessage: null);
 
     try {
@@ -81,11 +83,13 @@ class CatalogViewModel extends StateNotifier<CatalogState> {
         statusPerlindungan: state.filter.selectedProtection,
       );
 
+      if (!mounted || seq != _loadSeq) return;
       state = state.copyWith(
         isLoading: false,
         biotaList: list,
       );
     } catch (e) {
+      if (!mounted || seq != _loadSeq) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: e.toString(),

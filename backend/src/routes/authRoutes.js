@@ -1,6 +1,6 @@
 const express = require('express');
 const { z } = require('zod');
-const { pool } = require('../config/db');
+const { pool, withTransaction } = require('../config/db');
 const {
   admin,
   hasServiceAccountCredential,
@@ -113,70 +113,97 @@ router.post(
         displayName = email.split('@')[0];
       }
 
-      const [existingRows] = await pool.execute(
-        'SELECT * FROM users WHERE firebase_uid = ? LIMIT 1',
-        [uid]
-      );
+      const isEmailVerified = req.firebaseUser.email_verified === true;
 
-      if (existingRows.length === 0) {
-        const [emailRows] = await pool.execute(
-          'SELECT * FROM users WHERE email = ? LIMIT 1',
-          [email]
+      await withTransaction(async (conn) => {
+        const [existingRows] = await conn.execute(
+          'SELECT * FROM users WHERE firebase_uid = ? FOR UPDATE',
+          [uid]
         );
 
-        if (emailRows.length > 0) {
-          await pool.execute(
+        if (existingRows.length === 0) {
+          const [emailRows] = await conn.execute(
+            'SELECT * FROM users WHERE email = ? FOR UPDATE',
+            [email]
+          );
+
+          if (emailRows.length > 0) {
+            const existingEmailRow = emailRows[0];
+            if (existingEmailRow.status_akun !== 'aktif') {
+              throw new ApiError(
+                403,
+                'Akun dengan email ini telah dinonaktifkan atau dihapus.',
+                'ACCOUNT_DEACTIVATED'
+              );
+            }
+            if (!isEmailVerified) {
+              throw new ApiError(
+                403,
+                'Email sudah terdaftar pada akun lain. Verifikasi email terlebih dahulu untuk menautkan akun.',
+                'EMAIL_VERIFICATION_REQUIRED'
+              );
+            }
+            if (existingEmailRow.role === 'admin') {
+              throw new ApiError(
+                403,
+                'Akun administrator tidak dapat ditautkan ulang secara otomatis.',
+                'ADMIN_RELINK_FORBIDDEN'
+              );
+            }
+
+            await conn.execute(
+              `UPDATE users
+               SET firebase_uid = ?,
+                   foto = COALESCE(?, foto),
+                   auth_providers = ?
+               WHERE id = ?`,
+              [uid, photoUrl, providersCsv, existingEmailRow.id]
+            );
+          } else {
+            await conn.execute(
+              `INSERT INTO users
+                 (firebase_uid, nama, email, foto, nomor_telepon, latar_belakang, auth_providers, role, status_akun, points)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 'user', 'aktif', 0)`,
+              [
+                uid,
+                displayName.slice(0, 100),
+                email,
+                photoUrl,
+                body.nomorTelepon || null,
+                body.latarBelakang || 'umum',
+                providersCsv,
+              ]
+            );
+          }
+        } else {
+          const current = existingRows[0];
+          if (current.status_akun !== 'aktif') {
+            throw new ApiError(
+              403,
+              'Akun Anda telah dinonaktifkan oleh Administrator.',
+              'ACCOUNT_DEACTIVATED'
+            );
+          }
+
+          await conn.execute(
             `UPDATE users
-             SET firebase_uid = ?,
+             SET nama = COALESCE(?, nama),
                  foto = COALESCE(?, foto),
+                 nomor_telepon = COALESCE(?, nomor_telepon),
+                 latar_belakang = COALESCE(?, latar_belakang),
                  auth_providers = ?
              WHERE id = ?`,
-            [uid, photoUrl, providersCsv, emailRows[0].id]
-          );
-        } else {
-          await pool.execute(
-            `INSERT INTO users
-               (firebase_uid, nama, email, foto, nomor_telepon, latar_belakang, auth_providers, role, status_akun, points)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 'user', 'aktif', 0)`,
             [
-              uid,
-              displayName.slice(0, 100),
-              email,
+              body.nama ? body.nama.slice(0, 100) : null,
               photoUrl,
-              body.nomorTelepon || null,
-              body.latarBelakang || 'umum',
+              body.nomorTelepon !== undefined ? body.nomorTelepon : null,
+              body.latarBelakang || null,
               providersCsv,
+              current.id,
             ]
           );
         }
-      } else {
-        const current = existingRows[0];
-        if (current.status_akun !== 'aktif') {
-          throw new ApiError(
-            403,
-            'Akun Anda telah dinonaktifkan oleh Administrator.',
-            'ACCOUNT_DEACTIVATED'
-          );
-        }
-
-        await pool.execute(
-          `UPDATE users
-           SET nama = COALESCE(?, nama),
-               foto = COALESCE(?, foto),
-               nomor_telepon = COALESCE(?, nomor_telepon),
-               latar_belakang = COALESCE(?, latar_belakang),
-               auth_providers = ?
-           WHERE id = ?`,
-          [
-            body.nama ? body.nama.slice(0, 100) : null,
-            photoUrl,
-            body.nomorTelepon !== undefined ? body.nomorTelepon : null,
-            body.latarBelakang || null,
-            providersCsv,
-            current.id,
-          ]
-        );
-      }
+      });
 
       const [finalRows] = await pool.execute(
         'SELECT * FROM users WHERE firebase_uid = ? LIMIT 1',
@@ -238,6 +265,55 @@ router.put('/profile', requireAuth, async (req, res, next) => {
       success: true,
       message: 'Profil berhasil diperbarui.',
       data: formatUserResponse(rows[0]),
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+/**
+ * DELETE /api/profile
+ * Menganonimkan seluruh PII akun pada MySQL (`users` & `withdrawals`) saat
+ * pengguna menghapus akun sesuai kebijakan privasi & Google Play Account Deletion,
+ * sambil tetap menjaga integritas foreign-key audit ledger keuangan.
+ */
+router.delete('/profile', requireAuth, async (req, res, next) => {
+  try {
+    const userId = req.dbUser.id;
+    const anonSuffix = `${userId}_${Date.now()}`;
+
+    await withTransaction(async (conn) => {
+      await conn.execute(
+        `UPDATE users
+         SET nama = 'Pengguna Terhapus',
+             email = ?,
+             firebase_uid = ?,
+             foto = NULL,
+             nomor_telepon = NULL,
+             auth_providers = 'deleted',
+             role = 'user',
+             status_akun = 'nonaktif',
+             points = 0
+         WHERE id = ?`,
+        [
+          `deleted_${anonSuffix}@anonymized.local`,
+          `deleted_${anonSuffix}`,
+          userId,
+        ]
+      );
+
+      await conn.execute(
+        `UPDATE withdrawals
+         SET account_number = 'DELETED',
+             account_holder_name = 'Pengguna Terhapus'
+         WHERE user_id = ?`,
+        [userId]
+      );
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Data akun pada server telah berhasil dianonimkan.',
     });
   } catch (error) {
     return next(error);

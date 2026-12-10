@@ -57,7 +57,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ),
         );
       }
-      if (next.isSuccess) {
+      if (next.isSuccess &&
+          prev?.isSuccess != true &&
+          (ModalRoute.of(context)?.isCurrent ?? true)) {
         ref.invalidate(currentUserProfileProvider);
         if (next.userModel?.isAdmin == true) {
           context.go('/admin/dashboard');

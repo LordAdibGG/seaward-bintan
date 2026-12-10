@@ -58,14 +58,16 @@ class BiotaRepository implements IBiotaRepository {
       statusPerlindungan: statusPerlindungan,
     );
 
-    // Auto-seed if empty or incomplete (< 14 items)
-    if (isUnfiltered && cached.length < 14) {
+    // Auto-seed hanya jika cache benar-benar kosong (cegah menghidupkan kembali biota yang dihapus admin)
+    if (isUnfiltered && cached.isEmpty) {
       await seedInitialDataIfEmpty();
       cached = await _localDb.getCachedKatalog();
     } else if (cached.isEmpty) {
       final isOnline = await _connectivityService.isConnected;
       if (isOnline) {
-        await syncKatalog();
+        try {
+          await syncKatalog();
+        } catch (_) {}
         cached = await _localDb.getCachedKatalog(
           query: query,
           idKelompok: idKelompok,
@@ -115,18 +117,15 @@ class BiotaRepository implements IBiotaRepository {
     }
   }
 
-  /// Seeds minimum 10 biota catalog entries if Firestore / cache is empty (SRS Section 10)
+  /// Seeds local biota cache from bundled seed_biota.json if cache is empty
   @override
   Future<void> seedInitialDataIfEmpty() async {
     final cached = await _localDb.getCachedKatalog();
     final bool needsUpdate = cached.isEmpty ||
-        cached.length < 14 ||
         cached.any((b) =>
             b.urlFoto.contains('upload.wikimedia.org') ||
             b.urlFoto.contains('unsplash.com') ||
-            b.urlFoto.isEmpty ||
-            (b.id == 'biota_012' && b.statusIucn != 'DD') ||
-            (b.id == 'biota_014' && b.statusIucn != 'NE'));
+            b.urlFoto.isEmpty);
     if (!needsUpdate) return;
 
     try {
@@ -135,11 +134,6 @@ class BiotaRepository implements IBiotaRepository {
       final biotaList = list.map((item) => BiotaModel.fromJson(item)).toList();
 
       await _localDb.upsertKatalogCache(biotaList);
-      for (final biota in biotaList) {
-        try {
-          await _firestoreService.adminUpsertBiota(biota);
-        } catch (_) {}
-      }
     } catch (_) {}
   }
 

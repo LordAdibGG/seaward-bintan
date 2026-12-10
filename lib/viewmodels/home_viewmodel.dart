@@ -55,12 +55,13 @@ class HomeViewModel extends StateNotifier<HomeState> {
     required IBiotaRepository biotaRepository,
     required IArticleRepository articleRepository,
     required IQuizRepository quizRepository,
+    String? initialUserId,
   })  : _reportRepository = reportRepository,
         _biotaRepository = biotaRepository,
         _articleRepository = articleRepository,
         _quizRepository = quizRepository,
         super(const HomeState()) {
-    loadHomeData();
+    loadHomeData(initialUserId);
   }
 
   Future<void> loadHomeData([String? userId]) async {
@@ -77,16 +78,20 @@ class HomeViewModel extends StateNotifier<HomeState> {
 
       // 3. User quota
       int todayQuota = 0;
-      if (userId != null) {
-        todayQuota = await _reportRepository.getTodayDailyQuota(userId);
+      if (userId != null && userId.isNotEmpty) {
+        try {
+          todayQuota = await _reportRepository.getTodayDailyQuota(userId);
+        } catch (_) {}
       }
 
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         featuredBiota: featured,
         todayReportCount: todayQuota,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: e.toString(),
@@ -96,11 +101,13 @@ class HomeViewModel extends StateNotifier<HomeState> {
 }
 
 final homeViewModelProvider = StateNotifierProvider<HomeViewModel, HomeState>((ref) {
+  final currentUid = ref.watch(authStateStreamProvider).valueOrNull?.uid;
   return HomeViewModel(
     reportRepository: ref.watch(reportRepositoryProvider),
     biotaRepository: ref.watch(biotaRepositoryProvider),
     articleRepository: ref.watch(articleRepositoryProvider),
     quizRepository: ref.watch(quizRepositoryProvider),
+    initialUserId: currentUid,
   );
 });
 

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -104,13 +105,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ).animate().fadeIn(delay: 60.ms, duration: 300.ms).slideY(begin: 0.06),
             const SizedBox(height: 24),
 
-            // Section: Ekosistem Cloud Firebase
-            _buildSectionHeader('LAYANAN CLOUD FIREBASE'),
-            _buildFirebaseSuiteCard(context, isDark)
-                .animate()
-                .fadeIn(delay: 120.ms, duration: 320.ms)
-                .slideY(begin: 0.06),
-            const SizedBox(height: 24),
+            // Section: Ekosistem Cloud Firebase (hanya tampil pada mode debug/pengembangan)
+            if (!kReleaseMode) ...[
+              _buildSectionHeader('LAYANAN CLOUD FIREBASE'),
+              _buildFirebaseSuiteCard(context, isDark)
+                  .animate()
+                  .fadeIn(delay: 120.ms, duration: 320.ms)
+                  .slideY(begin: 0.06),
+              const SizedBox(height: 24),
+            ],
 
             // Section: Bahasa & Bantuan
             _buildSectionHeader('LAINNYA'),
@@ -426,60 +429,87 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  void _confirmDeleteAccount(BuildContext context) async {
+  Future<void> _confirmDeleteAccount(BuildContext context) async {
+    final user = ref.read(currentUserProfileProvider).valueOrNull;
+    final requiresPassword = user?.hasPasswordLinked ?? true;
     final passwordController = TextEditingController();
     final formKey = GlobalKey<FormState>();
 
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Hapus Akun Pengguna'),
-        content: Form(
-          key: formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Tindakan ini permanen. Masukkan kata sandi Anda untuk mengonfirmasi:',
-                style: AppTextStyles.bodySmall,
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: passwordController,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Kata Sandi Saat Ini',
-                  prefixIcon: Icon(Icons.lock_outline),
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Hapus Akun Pengguna'),
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  requiresPassword
+                      ? 'Tindakan ini permanen. Masukkan kata sandi Anda untuk mengonfirmasi:'
+                      : 'Tindakan ini permanen. Anda akan diminta memilih ulang akun Google Anda untuk mengonfirmasi penghapusan:',
+                  style: AppTextStyles.bodySmall,
                 ),
-                validator: (val) =>
-                    val == null || val.isEmpty ? 'Kata sandi wajib diisi' : null,
-              ),
-            ],
+                if (requiresPassword) ...[
+                  const SizedBox(height: 16),
+                  TextFormField(
+                    controller: passwordController,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Kata Sandi Saat Ini',
+                      prefixIcon: Icon(Icons.lock_outline),
+                    ),
+                    validator: (val) =>
+                        val == null || val.isEmpty ? 'Kata sandi wajib diisi' : null,
+                  ),
+                ],
+              ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
-            onPressed: () async {
-              if (formKey.currentState!.validate()) {
-                Navigator.pop(ctx);
-                await ref
-                    .read(profileViewModelProvider.notifier)
-                    .deleteAccount(password: passwordController.text);
-                if (context.mounted) {
-                  context.go('/login');
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+              onPressed: () {
+                if (!requiresPassword || formKey.currentState!.validate()) {
+                  Navigator.pop(ctx, true);
                 }
-              }
-            },
-            child: const Text('Hapus Permanen'),
+              },
+              child: const Text('Hapus Permanen'),
+            ),
+          ],
+        ),
+      );
+
+      if (confirmed != true || !context.mounted) return;
+      final enteredPassword = passwordController.text;
+
+      await ref
+          .read(profileViewModelProvider.notifier)
+          .deleteAccount(password: enteredPassword);
+      if (!context.mounted) return;
+
+      final profileState = ref.read(profileViewModelProvider);
+      if (profileState.errorMessage != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(profileState.errorMessage!),
+            backgroundColor: AppColors.error,
           ),
-        ],
-      ),
-    );
+        );
+        return;
+      }
+
+      if (profileState.isAccountDeleted) {
+        context.go('/login');
+      }
+    } finally {
+      passwordController.dispose();
+    }
   }
 }

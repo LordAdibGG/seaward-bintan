@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:http/http.dart' as http;
 import 'package:seaward/core/config/api_config.dart';
 import 'package:seaward/core/errors/app_exception.dart';
@@ -186,9 +187,11 @@ class ApiClientService {
     }
 
     throw ApiException(
-      'Gagal menjangkau server backend (${candidates.join(" / ")}). '
-      'Detail: ${lastConnectionError ?? "tidak terjangkau"}. '
-      'Pastikan backend Node.js menyala di port 3000 dan jalankan "adb reverse tcp:3000 tcp:3000" atau izinkan port 3000 di Windows Firewall.',
+      kReleaseMode
+          ? 'Gagal terhubung ke server SeaWard. Periksa koneksi internet Anda lalu coba lagi.'
+          : 'Gagal menjangkau server backend (${candidates.join(" / ")}). '
+              'Detail: ${lastConnectionError ?? "tidak terjangkau"}. '
+              'Pastikan backend Node.js menyala di port 3000.',
       code: 'API_UNREACHABLE',
     );
   }

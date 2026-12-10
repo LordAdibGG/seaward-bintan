@@ -334,18 +334,22 @@ class _CreateReportScreenState extends ConsumerState<CreateReportScreen> {
       if (next.showEmergencyContacts && prev?.showEmergencyContacts != true) {
         _showEmergencyContactsDialog();
       }
-      if (next.isSuccess) {
+      if (next.isSuccess && prev?.isSuccess != true) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Laporan berhasil dikirim dan menunggu verifikasi!'),
             backgroundColor: AppColors.success,
           ),
         );
+        _noteController.clear();
+        _countController.text = '1';
+        _latController.clear();
+        _lngController.clear();
         ref.read(createReportViewModelProvider.notifier).reset();
         setState(() => _interactiveStep = 1);
         context.push('/report-history');
       }
-      if (next.savedAsDraft) {
+      if (next.savedAsDraft && prev?.savedAsDraft != true) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
@@ -354,6 +358,10 @@ class _CreateReportScreenState extends ConsumerState<CreateReportScreen> {
             backgroundColor: AppColors.info,
           ),
         );
+        _noteController.clear();
+        _countController.text = '1';
+        _latController.clear();
+        _lngController.clear();
         ref.read(createReportViewModelProvider.notifier).reset();
         setState(() => _interactiveStep = 1);
         context.push('/report-history');
@@ -809,10 +817,19 @@ class _CreateReportScreenState extends ConsumerState<CreateReportScreen> {
                                         DateTime.now().subtract(const Duration(days: 30)),
                                     lastDate: DateTime.now(),
                                   );
-                                  if (picked != null) {
+                                  if (picked != null && mounted) {
+                                    final prevDt = reportState.waktuPengamatan;
                                     ref
                                         .read(createReportViewModelProvider.notifier)
-                                        .setWaktuPengamatan(picked);
+                                        .setWaktuPengamatan(
+                                          DateTime(
+                                            picked.year,
+                                            picked.month,
+                                            picked.day,
+                                            prevDt.hour,
+                                            prevDt.minute,
+                                          ),
+                                        );
                                   }
                                 },
                               ),

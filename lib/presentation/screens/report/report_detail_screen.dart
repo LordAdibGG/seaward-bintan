@@ -13,7 +13,7 @@ import 'package:seaward/presentation/widgets/app_image_widget.dart';
 import 'package:seaward/presentation/widgets/status_badge.dart';
 import 'package:seaward/viewmodels/report_history_viewmodel.dart';
 
-class ReportDetailScreen extends ConsumerWidget {
+class ReportDetailScreen extends ConsumerStatefulWidget {
   final String reportId;
   final ReportModel? report;
 
@@ -24,14 +24,30 @@ class ReportDetailScreen extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final reportRepo = ref.watch(reportRepositoryProvider);
+  ConsumerState<ReportDetailScreen> createState() => _ReportDetailScreenState();
+}
+
+class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
+  late final Future<List<dynamic>> _detailsFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    final reportRepo = ref.read(reportRepositoryProvider);
+    _detailsFuture = Future.wait([
+      reportRepo.getExactLocation(widget.reportId),
+      reportRepo.getReportPhotos(widget.reportId),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final user = ref.watch(currentUserProfileProvider).valueOrNull;
     final userReports = user != null
         ? ref.watch(userReportsStreamProvider(user.id)).valueOrNull
         : null;
-    final effectiveReport = report ??
-        userReports?.where((r) => r.id == reportId).firstOrNull;
+    final effectiveReport = widget.report ??
+        userReports?.where((r) => r.id == widget.reportId).firstOrNull;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
@@ -40,13 +56,21 @@ class ReportDetailScreen extends ConsumerWidget {
         title: const Text('Detail Laporan'),
       ),
       body: FutureBuilder(
-        future: Future.wait([
-          reportRepo.getExactLocation(reportId),
-          reportRepo.getReportPhotos(reportId),
-        ]),
+        future: _detailsFuture,
         builder: (context, AsyncSnapshot<List<dynamic>> snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'Gagal memuat detail laporan: ${snapshot.error}',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            );
           }
 
           final exactLoc = snapshot.data?[0] as ExactLocationModel?;
@@ -386,16 +410,25 @@ class ReportDetailScreen extends ConsumerWidget {
                           );
 
                           if (confirm == true) {
-                            await reportRepo.deleteReport(
-                              reportId: reportId,
-                              userId: user.id,
-                              status: effectiveReport?.statusVerifikasi ?? 'menunggu',
-                            );
-                            if (context.mounted) {
+                            try {
+                              await ref.read(reportRepositoryProvider).deleteReport(
+                                    reportId: widget.reportId,
+                                    userId: user.id,
+                                    status: effectiveReport?.statusVerifikasi ?? 'menunggu',
+                                  );
+                              if (!context.mounted) return;
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(content: Text('Laporan berhasil dihapus.')),
                               );
                               context.pop();
+                            } catch (e) {
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('Gagal menghapus laporan: $e'),
+                                  backgroundColor: AppColors.error,
+                                ),
+                              );
                             }
                           }
                         },

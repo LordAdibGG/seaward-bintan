@@ -52,13 +52,22 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
             icon: const Icon(Icons.sync_rounded),
             tooltip: 'Sinkronisasi Data',
             onPressed: () async {
-              await ref.read(biotaRepositoryProvider).seedInitialDataIfEmpty();
-              await ref.read(biotaRepositoryProvider).syncKatalog();
-              await ref.read(catalogViewModelProvider.notifier).loadBiotaList();
-              ref.invalidate(allBiotaListProvider);
-              if (context.mounted) {
+              try {
+                await ref.read(biotaRepositoryProvider).seedInitialDataIfEmpty();
+                await ref.read(biotaRepositoryProvider).syncKatalog();
+                await ref.read(catalogViewModelProvider.notifier).loadBiotaList();
+                if (!context.mounted) return;
+                ref.invalidate(allBiotaListProvider);
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('Katalog disinkronkan dari server.')),
+                );
+              } catch (e) {
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('Sinkronisasi katalog gagal: $e'),
+                    backgroundColor: AppColors.error,
+                  ),
                 );
               }
             },

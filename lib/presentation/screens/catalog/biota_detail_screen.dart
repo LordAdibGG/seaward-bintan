@@ -11,13 +11,21 @@ import 'package:seaward/presentation/screens/profile/favorites_screen.dart';
 import 'package:seaward/presentation/widgets/status_badge.dart';
 import 'package:seaward/viewmodels/catalog_viewmodel.dart';
 
-class BiotaDetailScreen extends ConsumerWidget {
+class BiotaDetailScreen extends ConsumerStatefulWidget {
   final String biotaId;
 
   const BiotaDetailScreen({super.key, required this.biotaId});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<BiotaDetailScreen> createState() => _BiotaDetailScreenState();
+}
+
+class _BiotaDetailScreenState extends ConsumerState<BiotaDetailScreen> {
+  String? _loggedBiotaId;
+
+  @override
+  Widget build(BuildContext context) {
+    final biotaId = widget.biotaId;
     final biotaAsync = ref.watch(biotaDetailProvider(biotaId));
     final userProfile = ref.watch(currentUserProfileProvider);
     final user = userProfile.valueOrNull;
@@ -59,11 +67,14 @@ class BiotaDetailScreen extends ConsumerWidget {
             return const Center(child: Text('Data biota tidak ditemukan.'));
           }
 
-          FirebaseSuiteService.instance.logViewBiota(
-            biotaId: biota.id,
-            namaLokal: biota.namaLokal,
-            statusIucn: biota.statusIucn,
-          );
+          if (_loggedBiotaId != biota.id) {
+            _loggedBiotaId = biota.id;
+            FirebaseSuiteService.instance.logViewBiota(
+              biotaId: biota.id,
+              namaLokal: biota.namaLokal,
+              statusIucn: biota.statusIucn,
+            );
+          }
 
           return SafeArea(
             top: false,
@@ -83,6 +94,7 @@ class BiotaDetailScreen extends ConsumerWidget {
                       ? Image.asset(
                           biota.urlFoto,
                           fit: BoxFit.cover,
+                          cacheWidth: 900,
                           errorBuilder: (context, error, stackTrace) =>
                               _buildHeroFallback(context, biota.namaLokal),
                         )

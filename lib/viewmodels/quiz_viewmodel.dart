@@ -8,6 +8,7 @@ import 'package:seaward/core/services/firebase_suite_service.dart';
 import 'package:seaward/data/models/quiz_model.dart';
 import 'package:seaward/data/repositories/points_admin_repository.dart';
 import 'package:seaward/data/repositories/quiz_repository.dart';
+import 'package:seaward/viewmodels/points_admin_viewmodel.dart';
 
 /// Aturan terpusat pembukaan kunci (unlock) antar-level kuis.
 class QuizLevelUnlockResolver {
@@ -127,12 +128,14 @@ class QuizPlayViewModel extends StateNotifier<QuizPlayState> {
   final IQuizRepository _quizRepository;
   final PointsAdminRepository? _pointsRepository;
   final void Function(String userId)? _onProgressUpdated;
+  final void Function()? _onPointsUpdated;
   int _sessionToken = 0;
 
   QuizPlayViewModel(
     this._quizRepository, [
     this._pointsRepository,
     this._onProgressUpdated,
+    this._onPointsUpdated,
   ]) : super(const QuizPlayState());
 
   /// Fungsi penilaian terpusat: membandingkan ID opsi terpilih terhadap ID opsi benar.
@@ -434,6 +437,7 @@ class QuizPlayViewModel extends StateNotifier<QuizPlayState> {
           reason: 'Menyelesaikan Kuis Level $level ($badgeTitle)',
           referenceId: 'quiz_lvl_$level',
         );
+        _onPointsUpdated?.call();
       } catch (_) {}
     }
   }
@@ -455,12 +459,22 @@ final activeQuizUserIdProvider = Provider<String>((ref) {
 
 final quizPlayViewModelProvider =
     StateNotifierProvider.autoDispose<QuizPlayViewModel, QuizPlayState>((ref) {
+  var isDisposed = false;
+  ref.onDispose(() => isDisposed = true);
+
   return QuizPlayViewModel(
     ref.watch(quizRepositoryProvider),
     ref.watch(pointsAdminRepositoryProvider),
     (String updatedUserId) {
+      if (isDisposed) return;
       ref.invalidate(userQuizProgressProvider(updatedUserId));
       ref.invalidate(userQuizBadgesProvider(updatedUserId));
+    },
+    () {
+      if (isDisposed) return;
+      ref.invalidate(currentUserProfileProvider);
+      ref.invalidate(userPointSummaryProvider);
+      ref.invalidate(adminStatsProvider);
     },
   );
 });

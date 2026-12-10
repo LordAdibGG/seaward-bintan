@@ -13,8 +13,10 @@ import 'package:seaward/presentation/widgets/marine_weather_card.dart';
 import 'package:seaward/presentation/widgets/public_report_card.dart';
 import 'package:seaward/presentation/widgets/status_badge.dart';
 import 'package:seaward/presentation/widgets/sw_widgets.dart';
+import 'package:seaward/viewmodels/catalog_viewmodel.dart';
 import 'package:seaward/viewmodels/home_viewmodel.dart';
 import 'package:seaward/viewmodels/notification_viewmodel.dart';
+import 'package:seaward/viewmodels/points_admin_viewmodel.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -26,6 +28,7 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   int _selectedCategoryIndex = 0;
   bool _announcementDismissed = false;
+  bool _isOpeningSubRoute = false;
   final List<String> _categories = [
     'Semua',
     'Mamalia',
@@ -34,6 +37,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     'Karang & Moluska',
     'Lamun & Alga',
   ];
+
+  Future<void> _pushAndRefreshPoints(String route) async {
+    if (_isOpeningSubRoute) return;
+    _isOpeningSubRoute = true;
+    try {
+      await context.push(route);
+      if (!mounted) return;
+      ref.invalidate(currentUserProfileProvider);
+      ref.invalidate(userPointSummaryProvider);
+    } finally {
+      _isOpeningSubRoute = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -57,6 +73,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         color: AppColors.primary,
         onRefresh: () async {
           ref.invalidate(bintanMarineWeatherProvider);
+          ref.invalidate(currentUserProfileProvider);
+          ref.invalidate(userPointSummaryProvider);
           final updatedConfig =
               await ref.read(firebaseSuiteProvider).refreshRemoteConfig();
           ref.read(remoteAppConfigProvider.notifier).state = updatedConfig;
@@ -417,7 +435,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ),
                       const SizedBox(width: 8),
                       FilledButton.tonal(
-                        onPressed: () => context.push('/redeem-points'),
+                        onPressed: () =>
+                            _pushAndRefreshPoints('/redeem-points'),
                         style: FilledButton.styleFrom(
                           minimumSize: const Size(64, 38),
                           padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -461,7 +480,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         icon: Icons.military_tech_rounded,
                         label: 'Kuis 10 Level',
                         isDark: isDark,
-                        onTap: () => context.push('/quizzes'),
+                        onTap: () => _pushAndRefreshPoints('/quizzes'),
                       ),
                     ),
                   ],
@@ -651,6 +670,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       isSelected: _selectedCategoryIndex == index,
                       onTap: () {
                         setState(() => _selectedCategoryIndex = index);
+                        const groupIds = [
+                          'semua',
+                          'mamalia_laut',
+                          'reptil_laut',
+                          'ikan',
+                          'moluska',
+                          'karang_lamun',
+                        ];
+                        final groupId =
+                            index < groupIds.length ? groupIds[index] : 'semua';
+                        ref
+                            .read(catalogViewModelProvider.notifier)
+                            .setSelectedGroup(groupId);
                         if (index > 0) {
                           context.go('/catalog');
                         }

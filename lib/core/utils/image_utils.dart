@@ -1,15 +1,73 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 import 'package:seaward/core/constants/app_constants.dart';
 
+class _CompressParams {
+  final Uint8List rawBytes;
+  final int maxDimension;
+  final int maxTargetBytes;
+
+  const _CompressParams({
+    required this.rawBytes,
+    required this.maxDimension,
+    required this.maxTargetBytes,
+  });
+}
+
+Uint8List _compressImageInIsolate(_CompressParams params) {
+  final decoded = img.decodeImage(params.rawBytes);
+  if (decoded == null) {
+    throw Exception(
+      'Gagal memproses gambar. Format berkas rusak atau tidak didukung.',
+    );
+  }
+
+  var maxDim = params.maxDimension;
+  img.Image processed = decoded;
+  if (decoded.width > maxDim || decoded.height > maxDim) {
+    processed = decoded.width >= decoded.height
+        ? img.copyResize(decoded, width: maxDim)
+        : img.copyResize(decoded, height: maxDim);
+  }
+
+  int quality = 80;
+  List<int> jpegBytes = img.encodeJpg(processed, quality: quality);
+
+  while (jpegBytes.length > params.maxTargetBytes && quality > 25) {
+    quality -= 10;
+    jpegBytes = img.encodeJpg(processed, quality: quality);
+  }
+
+  // Jika foto sangat detail dan masih melebihi batas, perkecil dimensi bertahap
+  while (jpegBytes.length > params.maxTargetBytes && maxDim > 480) {
+    maxDim = (maxDim * 0.75).round();
+    processed = processed.width >= processed.height
+        ? img.copyResize(processed, width: maxDim)
+        : img.copyResize(processed, height: maxDim);
+    jpegBytes = img.encodeJpg(processed, quality: quality);
+  }
+
+  if (jpegBytes.length > params.maxTargetBytes) {
+    throw Exception(
+      'Ukuran foto setelah kompresi (${(jpegBytes.length / 1024).round()} KB) melebihi batas aman penyimpanan.',
+    );
+  }
+
+  return Uint8List.fromList(jpegBytes);
+}
+
 /// Image processing utility implementing SRS FR-08 & FR-09:
 /// - Validate JPG/PNG and input size <= 10 MB
 /// - Resize longest edge to max 1280 pixels
-/// - Re-encode as clean JPEG (target <= 1 MB)
-/// - Remove EXIF metadata (including GPS coordinates)
+/// - Re-encode as clean JPEG in background isolate (strips EXIF & prevents UI jank)
+/// - Guarantee <= 180 KB binary (~240 KB Base64) so 3 photos inside LaporanPublik
+///   always remain safely under Firestore's 1 MiB document limit.
 class ImageUtils {
   ImageUtils._();
+
+  static const int maxInlineFirestorePhotoBytes = 180 * 1024;
 
   /// Validates format and size before compression
   static String? validateRawImageFile(File file) {
@@ -31,50 +89,25 @@ class ImageUtils {
     return null;
   }
 
-  /// Processes and compresses image file:
-  /// 1. Decodes image (stripping EXIF metadata implicitly)
-  /// 2. Scales longest dimension to max 1280px if larger
-  /// 3. Encodes to JPEG with progressive quality optimization (target <= 1 MB)
-  /// 4. Writes to target destination file
+  /// Processes and compresses image file off the main UI isolate
   static Future<File> compressAndStripExif({
     required File inputFile,
     required String targetPath,
+    int maxTargetBytes = maxInlineFirestorePhotoBytes,
   }) async {
     final rawBytes = await inputFile.readAsBytes();
-    final decodedImage = img.decodeImage(rawBytes);
+    final compressedBytes = await compute(
+      _compressImageInIsolate,
+      _CompressParams(
+        rawBytes: rawBytes,
+        maxDimension: AppConstants.maxImageDimension,
+        maxTargetBytes: maxTargetBytes,
+      ),
+    );
 
-    if (decodedImage == null) {
-      throw Exception('Gagal memproses gambar. Format berkas rusak atau tidak didukung.');
-    }
-
-    // 1. Resize if longest side exceeds 1280px
-    img.Image processed = decodedImage;
-    final int width = decodedImage.width;
-    final int height = decodedImage.height;
-    const int maxDim = AppConstants.maxImageDimension;
-
-    if (width > maxDim || height > maxDim) {
-      if (width >= height) {
-        processed = img.copyResize(decodedImage, width: maxDim);
-      } else {
-        processed = img.copyResize(decodedImage, height: maxDim);
-      }
-    }
-
-    // 2. Encode to clean JPEG without EXIF metadata
-    // Start with quality 85 and step down if size > 1 MB
-    int quality = 85;
-    List<int> jpegBytes = img.encodeJpg(processed, quality: quality);
-
-    while (jpegBytes.length > AppConstants.maxCompressedSizeBytes && quality > 40) {
-      quality -= 10;
-      jpegBytes = img.encodeJpg(processed, quality: quality);
-    }
-
-    // 3. Write processed file
     final targetFile = File(targetPath);
     await targetFile.parent.create(recursive: true);
-    await targetFile.writeAsBytes(jpegBytes, flush: true);
+    await targetFile.writeAsBytes(compressedBytes, flush: true);
 
     return targetFile;
   }

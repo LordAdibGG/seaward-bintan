@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -71,92 +72,100 @@ class _AdminUserDetailScreenState extends ConsumerState<AdminUserDetailScreen> {
     final amountCtrl = TextEditingController();
     final reasonCtrl = TextEditingController();
     final formKey = GlobalKey<FormState>();
+    int? rawAmount;
+    String reasonText = '';
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(isAdding ? 'Tambah Poin Pengguna' : 'Kurangi Poin Pengguna'),
-        content: Form(
-          key: formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Target: ${user.nama} (${user.email})\nSaldo saat ini: ${user.points} Poin',
-                  style: AppTextStyles.bodySmall,
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: amountCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: isAdding
-                        ? 'Jumlah Poin Ditambahkan *'
-                        : 'Jumlah Poin Dikurangi *',
-                    hintText: 'Contoh: 50',
-                    prefixIcon: Icon(
-                      isAdding
-                          ? Icons.add_circle_outline_rounded
-                          : Icons.remove_circle_outline_rounded,
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(isAdding ? 'Tambah Poin Pengguna' : 'Kurangi Poin Pengguna'),
+          content: Form(
+            key: formKey,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Target: ${user.nama} (${user.email})\nSaldo saat ini: ${user.points} Poin',
+                    style: AppTextStyles.bodySmall,
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: amountCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: isAdding
+                          ? 'Jumlah Poin Ditambahkan *'
+                          : 'Jumlah Poin Dikurangi *',
+                      hintText: 'Contoh: 50',
+                      prefixIcon: Icon(
+                        isAdding
+                            ? Icons.add_circle_outline_rounded
+                            : Icons.remove_circle_outline_rounded,
+                      ),
                     ),
+                    validator: (val) {
+                      final parsed = int.tryParse((val ?? '').trim());
+                      if (parsed == null || parsed <= 0) {
+                        return 'Masukkan bilangan bulat positif (> 0).';
+                      }
+                      if (!isAdding && parsed > user.points) {
+                        return 'Melebihi saldo user saat ini (${user.points} poin).';
+                      }
+                      return null;
+                    },
                   ),
-                  validator: (val) {
-                    final parsed = int.tryParse((val ?? '').trim());
-                    if (parsed == null || parsed <= 0) {
-                      return 'Masukkan bilangan bulat positif (> 0).';
-                    }
-                    if (!isAdding && parsed > user.points) {
-                      return 'Melebihi saldo user saat ini (${user.points} poin).';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: reasonCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Alasan Perubahan Poin (Wajib) *',
-                    hintText:
-                        'Contoh: Bonus verifikasi laporan penyu sisik / Koreksi poin',
-                    prefixIcon: Icon(Icons.description_outlined),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: reasonCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Alasan Perubahan Poin (Wajib) *',
+                      hintText:
+                          'Contoh: Bonus verifikasi laporan penyu sisik / Koreksi poin',
+                      prefixIcon: Icon(Icons.description_outlined),
+                    ),
+                    validator: (val) {
+                      if (val == null || val.trim().length < 5) {
+                        return 'Alasan wajib diisi minimal 5 karakter.';
+                      }
+                      return null;
+                    },
                   ),
-                  validator: (val) {
-                    if (val == null || val.trim().length < 5) {
-                      return 'Alasan wajib diisi minimal 5 karakter.';
-                    }
-                    return null;
-                  },
-                ),
-              ],
+                ],
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: isAdding ? AppColors.secondary : AppColors.error,
+              ),
+              onPressed: () {
+                if (formKey.currentState!.validate()) {
+                  Navigator.pop(ctx, true);
+                }
+              },
+              child: Text(isAdding ? 'Tambahkan Poin' : 'Kurangi Poin'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: isAdding ? AppColors.secondary : AppColors.error,
-            ),
-            onPressed: () {
-              if (formKey.currentState!.validate()) {
-                Navigator.pop(ctx, true);
-              }
-            },
-            child: Text(isAdding ? 'Tambahkan Poin' : 'Kurangi Poin'),
-          ),
-        ],
-      ),
-    );
+      );
 
-    if (confirmed != true || !mounted) return;
+      if (confirmed != true || !mounted) return;
+      rawAmount = int.parse(amountCtrl.text.trim());
+      reasonText = reasonCtrl.text.trim();
+    } finally {
+      amountCtrl.dispose();
+      reasonCtrl.dispose();
+    }
 
-    final rawAmount = int.parse(amountCtrl.text.trim());
     final signedAmount = isAdding ? rawAmount : -rawAmount;
 
     setState(() => _isSubmitting = true);
@@ -164,8 +173,9 @@ class _AdminUserDetailScreenState extends ConsumerState<AdminUserDetailScreen> {
       await ref.read(pointsAdminRepositoryProvider).adjustUserPoints(
             mysqlUserId: widget.mysqlUserId,
             amount: signedAmount,
-            reason: reasonCtrl.text.trim(),
+            reason: reasonText,
           );
+      if (!mounted) return;
       ref.invalidate(adminStatsProvider);
       ref.invalidate(currentUserProfileProvider);
       await _loadDetail(page: 1);
@@ -308,8 +318,13 @@ class _AdminUserDetailScreenState extends ConsumerState<AdminUserDetailScreen> {
                                     backgroundColor: AppColors.primary,
                                     backgroundImage: (_user!.foto != null &&
                                             _user!.foto!.isNotEmpty)
-                                        ? NetworkImage(_user!.foto!)
+                                        ? CachedNetworkImageProvider(_user!.foto!)
                                         : null,
+                                    onBackgroundImageError:
+                                        (_user!.foto != null &&
+                                                _user!.foto!.isNotEmpty)
+                                            ? (_, __) {}
+                                            : null,
                                     child: (_user!.foto != null &&
                                             _user!.foto!.isNotEmpty)
                                         ? null

@@ -21,8 +21,8 @@ const envSchema = z.object({
     .string()
     .default('http://localhost:3000,http://localhost:8080'),
   PAYOUT_PROVIDER: z
-    .enum(['MANUAL', 'XENDIT', 'MIDTRANS_IRIS', 'FLIP'])
-    .default('MANUAL'),
+    .enum(['MANUAL', 'SANDBOX', 'XENDIT', 'MIDTRANS_IRIS', 'FLIP'])
+    .default('SANDBOX'),
   XENDIT_SECRET_KEY: z.string().optional(),
   MIDTRANS_IRIS_API_KEY: z.string().optional(),
   FLIP_SECRET_KEY: z.string().optional(),

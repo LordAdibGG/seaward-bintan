@@ -66,6 +66,7 @@ final draftSyncServiceProvider = Provider<DraftSyncService>((ref) {
     cloudinaryService: ref.watch(cloudinaryServiceProvider),
     connectivityService: ref.watch(connectivityServiceProvider),
     authService: ref.watch(authServiceProvider),
+    pointsRepository: ref.watch(pointsAdminRepositoryProvider),
   );
   service.startListening();
   ref.onDispose(() => service.stopListening());
@@ -105,10 +106,12 @@ final articleRepositoryProvider = Provider<IArticleRepository>((ref) {
 });
 
 final quizRepositoryProvider = Provider<IQuizRepository>((ref) {
-  return QuizRepository(
+  final repo = QuizRepository(
     firestoreService: ref.watch(firestoreServiceProvider),
     localDb: ref.watch(localDbProvider),
   );
+  ref.onDispose(repo.dispose);
+  return repo;
 });
 
 final contactRepositoryProvider = Provider<IContactRepository>((ref) {

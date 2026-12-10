@@ -138,9 +138,20 @@ class AuthRepository implements IAuthRepository {
     final user = currentUser;
     if (user == null) return;
 
+    // 1. Re-autentikasi wajib terlebih dahulu (gagal cepat bila sandi/konfirmasi salah)
     await _authService.deleteAccount(password: password);
+
+    // 2. Anonimkan PII akun pada MySQL backend selagi token Firebase masih aktif
+    await _authService.anonymizeAccountOnBackend();
+
+    // 3. Anonimkan & bersihkan seluruh koleksi Firestore (termasuk ProgresKuis & LencanaKuis)
     await _firestoreService.anonymizeAndCleanUserData(user.uid);
+
+    // 4. Hapus seluruh data lokal SQLite & foto draf di disk
     await _localDb.clearUserData();
+
+    // 5. Hapus akun Firebase Auth & bersihkan sesi GoogleSignIn
     await user.delete();
+    await _authService.logout();
   }
 }

@@ -1,4 +1,4 @@
-const { admin } = require('../config/firebase');
+const { admin, hasServiceAccountCredential } = require('../config/firebase');
 const { pool } = require('../config/db');
 const ApiError = require('../utils/apiError');
 
@@ -29,7 +29,8 @@ async function verifyFirebaseTokenOnly(req, res, next) {
       );
     }
 
-    const decodedToken = await admin.auth().verifyIdToken(token);
+    const checkRevoked = hasServiceAccountCredential();
+    const decodedToken = await admin.auth().verifyIdToken(token, checkRevoked);
     req.firebaseUser = decodedToken;
     next();
   } catch (error) {
@@ -65,7 +66,8 @@ async function requireAuth(req, res, next) {
 
     let decodedToken;
     try {
-      decodedToken = await admin.auth().verifyIdToken(token);
+      const checkRevoked = hasServiceAccountCredential();
+      decodedToken = await admin.auth().verifyIdToken(token, checkRevoked);
     } catch (verifyErr) {
       throw new ApiError(
         401,

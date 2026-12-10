@@ -6,6 +6,7 @@ import 'package:seaward/core/theme/app_colors.dart';
 import 'package:seaward/core/theme/app_spacing.dart';
 import 'package:seaward/core/theme/app_text_styles.dart';
 import 'package:seaward/data/models/point_and_withdrawal_models.dart';
+import 'package:seaward/presentation/widgets/payout_receipt_sheet.dart';
 import 'package:seaward/viewmodels/points_admin_viewmodel.dart';
 
 class AdminWithdrawalsScreen extends ConsumerStatefulWidget {
@@ -84,63 +85,69 @@ class _AdminWithdrawalsScreenState
   Future<void> _onReject(WithdrawalModel wd) async {
     final reasonCtrl = TextEditingController();
     final formKey = GlobalKey<FormState>();
+    String reasonText = '';
 
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Tolak Penarikan & Kembalikan Poin'),
-        content: Form(
-          key: formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Menolak pengajuan #${wd.id} akan otomatis mengembalikan +${wd.pointsUsed} poin ke saldo ${wd.userName ?? 'pengguna'}.',
-                style: AppTextStyles.bodySmall,
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: reasonCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Alasan Penolakan (Wajib) *',
-                  hintText:
-                      'Contoh: Nomor rekening / nama pemilik tidak sesuai',
-                  prefixIcon: Icon(Icons.report_problem_outlined),
+    try {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Tolak Penarikan & Kembalikan Poin'),
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Menolak pengajuan #${wd.id} akan otomatis mengembalikan +${wd.pointsUsed} poin ke saldo ${wd.userName ?? 'pengguna'}.',
+                  style: AppTextStyles.bodySmall,
                 ),
-                validator: (val) {
-                  if (val == null || val.trim().length < 5) {
-                    return 'Alasan penolakan minimal 5 karakter.';
-                  }
-                  return null;
-                },
-              ),
-            ],
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: reasonCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Alasan Penolakan (Wajib) *',
+                    hintText:
+                        'Contoh: Nomor rekening / nama pemilik tidak sesuai',
+                    prefixIcon: Icon(Icons.report_problem_outlined),
+                  ),
+                  validator: (val) {
+                    if (val == null || val.trim().length < 5) {
+                      return 'Alasan penolakan minimal 5 karakter.';
+                    }
+                    return null;
+                  },
+                ),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+              onPressed: () {
+                if (formKey.currentState!.validate()) {
+                  Navigator.pop(ctx, true);
+                }
+              },
+              child: const Text('Tolak & Refund Poin'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
-            onPressed: () {
-              if (formKey.currentState!.validate()) {
-                Navigator.pop(ctx, true);
-              }
-            },
-            child: const Text('Tolak & Refund Poin'),
-          ),
-        ],
-      ),
-    );
+      );
 
-    if (confirm != true || !mounted) return;
+      if (confirm != true || !mounted) return;
+      reasonText = reasonCtrl.text.trim();
+    } finally {
+      reasonCtrl.dispose();
+    }
     final err = await ref
         .read(adminWithdrawalsNotifierProvider.notifier)
-        .reject(wd.id, reasonCtrl.text.trim());
+        .reject(wd.id, reasonText);
     if (!mounted) return;
 
     ref.invalidate(adminStatsProvider);
@@ -159,78 +166,189 @@ class _AdminWithdrawalsScreenState
   Future<void> _onMarkPaid(WithdrawalModel wd) async {
     final refCtrl = TextEditingController();
     final formKey = GlobalKey<FormState>();
+    final channelStyle = PayoutChannelStyle.of(
+      wd.method,
+      bankName: wd.bankName,
+    );
+    final nominalText =
+        'Rp ${NumberFormat.decimalPattern('id_ID').format(wd.amountRupiah)}';
 
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Tandai Sudah Dibayar'),
-        content: Form(
-          key: formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+    String paymentRefText = '';
+    try {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Row(
             children: [
-              Text(
-                'Tujuan Transfer: ${wd.displayMethod}\n'
-                'Nomor Tujuan: ${wd.accountNumber}\n'
-                'Atas Nama: ${wd.accountHolderName}\n'
-                'Nominal: Rp ${NumberFormat.decimalPattern('id_ID').format(wd.amountRupiah)}',
-                style: AppTextStyles.bodySmall.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: refCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Nomor Referensi Bukti Transfer *',
-                  hintText: 'Contoh: TRF-DANA-20261126-8821',
-                  prefixIcon: Icon(Icons.receipt_long_rounded),
-                ),
-                validator: (val) {
-                  if (val == null || val.trim().length < 4) {
-                    return 'Nomor referensi wajib diisi minimal 4 karakter.';
-                  }
-                  return null;
-                },
-              ),
+              Icon(channelStyle.icon, color: channelStyle.brandColor),
+              const SizedBox(width: 8),
+              const Expanded(child: Text('Cairkan Dana ke Tujuan')),
             ],
           ),
+          content: Form(
+            key: formKey,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: channelStyle.brandColor.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: channelStyle.brandColor.withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${channelStyle.displayName} • $nominalText',
+                          style: AppTextStyles.titleSmall.copyWith(
+                            color: channelStyle.brandColor,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Nomor Tujuan: ${wd.accountNumber}',
+                          style: AppTextStyles.bodySmall.copyWith(
+                            fontFamily: 'monospace',
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          'Penerima: ${wd.accountHolderName}',
+                          style: AppTextStyles.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: refCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Kode Referensi Transfer (Opsional di Sandbox)',
+                      hintText: 'Kosongkan untuk generate otomatis SWD-...',
+                      prefixIcon: Icon(Icons.receipt_long_rounded),
+                    ),
+                    validator: (val) {
+                      final text = (val ?? '').trim();
+                      if (text.isNotEmpty && text.length < 4) {
+                        return 'Jika diisi, minimal 4 karakter.';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Dalam mode Sandbox Gateway, sistem otomatis memproses pencairan simulasi, '
+                    'menerbitkan struk digital, dan mengirim notifikasi realtime ke pengguna.',
+                    style: AppTextStyles.caption,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
+            ),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.secondary),
+              onPressed: () {
+                if (formKey.currentState!.validate()) {
+                  Navigator.pop(ctx, true);
+                }
+              },
+              icon: const Icon(Icons.send_rounded, size: 18),
+              label: const Text('Cairkan Sekarang'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
+      );
+
+      if (confirm != true || !mounted) return;
+      paymentRefText = refCtrl.text.trim();
+    } finally {
+      refCtrl.dispose();
+    }
+
+    // Tampilkan dialog progres pemrosesan transfer gateway yang realistis
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(color: channelStyle.brandColor),
+                const SizedBox(height: 16),
+                Text(
+                  'Memproses Transfer ke ${channelStyle.displayName}...',
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.titleSmall.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Mengirim $nominalText ke ${wd.accountNumber} dan menerbitkan kode referensi digital...',
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.caption,
+                ),
+              ],
+            ),
           ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.secondary),
-            onPressed: () {
-              if (formKey.currentState!.validate()) {
-                Navigator.pop(ctx, true);
-              }
-            },
-            child: const Text('Konfirmasi Lunas'),
-          ),
-        ],
+        ),
       ),
     );
 
-    if (confirm != true || !mounted) return;
-    final err = await ref
+    final result = await ref
         .read(adminWithdrawalsNotifierProvider.notifier)
-        .markPaid(wd.id, refCtrl.text.trim());
+        .markPaidWithResult(wd.id, paymentRefText);
+
     if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pop();
 
     ref.invalidate(adminStatsProvider);
+
+    if (result.error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result.error!),
+          backgroundColor: AppColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          err ?? 'Penarikan #${wd.id} berhasil ditandai Sudah Dibayar (Paid)!',
+          'Dana #${wd.id} ($nominalText) berhasil dicairkan & notifikasi terkirim ke user!',
         ),
-        backgroundColor: err != null ? AppColors.error : AppColors.secondary,
+        backgroundColor: AppColors.secondary,
         behavior: SnackBarBehavior.floating,
       ),
     );
+
+    if (result.withdrawal != null && mounted) {
+      await showPayoutReceiptSheet(
+        context,
+        withdrawal: result.withdrawal!,
+        showFullAccountNumber: true,
+      );
+    }
   }
 
   @override
@@ -390,13 +508,17 @@ class _AdminWithdrawalsScreenState
                                         mainAxisAlignment:
                                             MainAxisAlignment.spaceBetween,
                                         children: [
-                                          Text(
-                                            '#${wd.id} • ${wd.userName ?? 'User #${wd.userId}'}',
-                                            style: AppTextStyles.titleSmall
-                                                .copyWith(
-                                              fontWeight: FontWeight.w800,
+                                          Expanded(
+                                            child: Text(
+                                              '#${wd.id} • ${wd.userName ?? 'User #${wd.userId}'}',
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppTextStyles.titleSmall
+                                                  .copyWith(
+                                                fontWeight: FontWeight.w800,
+                                              ),
                                             ),
                                           ),
+                                          const SizedBox(width: 8),
                                           Container(
                                             padding: const EdgeInsets.symmetric(
                                               horizontal: 10,
@@ -540,6 +662,27 @@ class _AdminWithdrawalsScreenState
                                           ),
                                         ),
                                       ],
+                                      if (wd.status == 'paid') ...[
+                                        const SizedBox(height: 10),
+                                        SizedBox(
+                                          width: double.infinity,
+                                          child: OutlinedButton.icon(
+                                            onPressed: () =>
+                                                showPayoutReceiptSheet(
+                                              context,
+                                              withdrawal: wd,
+                                              showFullAccountNumber: true,
+                                            ),
+                                            icon: const Icon(
+                                              Icons.receipt_long_rounded,
+                                              size: 18,
+                                            ),
+                                            label: const Text(
+                                              'Lihat Struk Transfer',
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                       if (wd.rejectionReason != null) ...[
                                         const SizedBox(height: 4),
                                         Text(
@@ -589,7 +732,7 @@ class _AdminWithdrawalsScreenState
                                                     size: 18,
                                                   ),
                                                   label: const Text(
-                                                    'Tandai Sudah Dibayar',
+                                                    'Cairkan Dana',
                                                   ),
                                                 ),
                                               ),

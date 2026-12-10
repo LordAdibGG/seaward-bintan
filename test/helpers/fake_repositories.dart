@@ -176,7 +176,7 @@ class FakeBiotaRepository implements IBiotaRepository {
 
 class FakeReportRepository implements IReportRepository {
   @override
-  Future<void> submitReport({
+  Future<({String reportId, bool savedAsDraft})> submitReport({
     required String userId,
     String? idBiota,
     String? namaLokalBiota,
@@ -188,7 +188,7 @@ class FakeReportRepository implements IReportRepository {
     required DateTime waktuPengamatan,
     required List<File> photoFiles,
     void Function(double progress)? onUploadProgress,
-  }) async {}
+  }) async => (reportId: 'fake_report_id', savedAsDraft: false);
 
   @override
   Future<List<dynamic>> getUserReportsAndDrafts(String userId) async => [];
@@ -221,6 +221,7 @@ class FakeReportRepository implements IReportRepository {
     required String reportId,
     required String adminId,
     required String reason,
+    String? reporterUserId,
   }) async {}
 
   @override
@@ -228,6 +229,7 @@ class FakeReportRepository implements IReportRepository {
     required String reportId,
     required String adminId,
     required String reason,
+    String? reporterUserId,
   }) async {}
 
   @override

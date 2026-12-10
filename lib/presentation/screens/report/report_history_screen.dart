@@ -76,15 +76,26 @@ class _ReportHistoryScreenState extends ConsumerState<ReportHistoryScreen> {
             style: FilledButton.styleFrom(backgroundColor: AppColors.error),
             onPressed: () async {
               Navigator.pop(ctx);
-              await ref.read(reportHistoryViewModelProvider.notifier).deleteReport(
+              final deleted = await ref
+                  .read(reportHistoryViewModelProvider.notifier)
+                  .deleteReport(
                     reportId: reportId,
                     userId: userId,
                     status: status,
                     isDraft: isDraft,
                   );
-              if (mounted) {
+              if (!mounted) return;
+              if (deleted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('Laporan telah dihapus.')),
+                );
+              } else {
+                final err = ref.read(reportHistoryViewModelProvider).errorMessage;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(err ?? 'Gagal menghapus laporan.'),
+                    backgroundColor: AppColors.error,
+                  ),
                 );
               }
             },

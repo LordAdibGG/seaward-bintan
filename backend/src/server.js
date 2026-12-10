@@ -15,6 +15,7 @@ const withdrawalRoutes = require('./routes/withdrawalRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 
 const app = express();
+app.set('trust proxy', 1);
 
 // 1. Inisialisasi Firebase Admin SDK
 initFirebaseAdmin();
@@ -55,7 +56,7 @@ app.use(
 
 // 4. Logging, Body Parser, & Global Rate Limiter
 app.use(morgan(env.NODE_ENV === 'development' ? 'dev' : 'combined'));
-app.use(express.json({ limit: '100kb' }));
+app.use(express.json({ limit: '1mb' }));
 app.use('/api', globalLimiter);
 
 // 5. Health Check Endpoint (untuk verifikasi koneksi Laragon MySQL & Server)

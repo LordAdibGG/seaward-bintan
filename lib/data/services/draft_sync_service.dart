@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:uuid/uuid.dart';
 import 'package:seaward/core/constants/app_constants.dart';
 import 'package:seaward/core/errors/app_exception.dart';
 import 'package:seaward/core/services/local_database_service.dart';
@@ -8,18 +7,20 @@ import 'package:seaward/core/services/notification_service.dart';
 import 'package:seaward/core/utils/grid_calculator.dart';
 import 'package:seaward/data/models/draft_report_model.dart';
 import 'package:seaward/data/models/report_model.dart';
+import 'package:seaward/data/repositories/points_admin_repository.dart';
 import 'package:seaward/data/services/auth_service.dart';
 import 'package:seaward/data/services/cloudinary_service.dart';
 import 'package:seaward/data/services/connectivity_service.dart';
 import 'package:seaward/data/services/firestore_service.dart';
 
-/// Service for syncing offline drafts to Firebase and Cloudinary (FR-13, UC-06)
+/// Service for syncing offline drafts to Firebase (FR-13, UC-06)
 class DraftSyncService {
   final LocalDatabaseService _localDb;
   final IFirestoreService _firestoreService;
   final ICloudinaryService _cloudinaryService;
   final IConnectivityService _connectivityService;
   final IAuthService _authService;
+  final PointsAdminRepository? _pointsRepository;
 
   bool _isSyncing = false;
   StreamSubscription? _connectivitySub;
@@ -30,18 +31,34 @@ class DraftSyncService {
     ICloudinaryService? cloudinaryService,
     IConnectivityService? connectivityService,
     IAuthService? authService,
+    PointsAdminRepository? pointsRepository,
   })  : _localDb = localDb ?? LocalDatabaseService.instance,
         _firestoreService = firestoreService ?? FirestoreService(),
         _cloudinaryService = cloudinaryService ?? CloudinaryService(),
         _connectivityService = connectivityService ?? ConnectivityService(),
-        _authService = authService ?? AuthService();
+        _authService = authService ?? AuthService(),
+        _pointsRepository = pointsRepository;
 
   void startListening() {
+    _connectivitySub?.cancel();
+    unawaited(_recoverStuckDraftsAndSync());
     _connectivitySub = _connectivityService.onConnectivityChanged.listen((isConnected) {
       if (isConnected && !_isSyncing) {
         syncPendingDrafts();
       }
     });
+  }
+
+  Future<void> _recoverStuckDraftsAndSync() async {
+    try {
+      final drafts = await _localDb.getAllDrafts();
+      for (final d in drafts) {
+        if (d.status == 'sedang_kirim') {
+          await _localDb.updateDraftStatus(d.id, 'draf');
+        }
+      }
+    } catch (_) {}
+    await syncPendingDrafts();
   }
 
   void stopListening() {
@@ -106,7 +123,7 @@ class DraftSyncService {
 
         reportPhotos.add(
           ReportPhotoModel(
-            id: const Uuid().v4(),
+            id: '${draft.id}_photo_$i',
             idLaporan: draft.id,
             urlFoto: uploadRes.secureUrl,
             idBerkas: uploadRes.publicId,
@@ -148,11 +165,22 @@ class DraftSyncService {
       // 3. Delete draft from SQLite upon success
       await _localDb.deleteDraft(draft.id);
 
-      // 4. Notify user locally
+      // 4. Klaim poin laporan (+10 poin) secara idempoten dengan reportId deterministik
+      try {
+        await _pointsRepository?.claimActivityPoints(
+          type: 'report_submit',
+          amount: 10,
+          reason: 'Mengirim Laporan Temuan Biota Laut',
+          referenceId: 'rpt_submit_${draft.id}',
+        );
+      } catch (_) {}
+
+      // 5. Notify user locally
       NotificationService.instance.showLocalNotification(
         id: draft.id.hashCode,
         title: 'Laporan Berhasil Terkirim',
         body: 'Draf laporan untuk biota ${draft.namaLokalBiota ?? "Liar"} telah berhasil disinkronkan ke server.',
+        payload: '/report-detail/${draft.id}',
       );
     } on DailyQuotaExceededException {
       // Keep draft in SQLite, will retry after midnight WIB (BR-07, FR-13c)

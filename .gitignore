@@ -52,6 +52,10 @@ backend/node_modules/
 backend/.env
 backend/serviceAccountKey.json
 backend/*.log
+*firebase-adminsdk*.json
+android/key.properties
+*.jks
+*.keystore
 .env
 
 # Build artifacts & large binaries

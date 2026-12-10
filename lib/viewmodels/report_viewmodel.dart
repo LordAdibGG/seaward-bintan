@@ -10,6 +10,7 @@ import 'package:seaward/data/repositories/biota_repository.dart';
 import 'package:seaward/data/repositories/points_admin_repository.dart';
 import 'package:seaward/data/repositories/report_repository.dart';
 import 'package:seaward/data/services/location_service.dart';
+import 'package:seaward/viewmodels/points_admin_viewmodel.dart';
 
 class CreateReportState {
   final bool isLoading;
@@ -53,6 +54,7 @@ class CreateReportState {
     double? uploadProgress,
     List<File>? selectedPhotos,
     BiotaModel? selectedBiota,
+    bool clearSelectedBiota = false,
     bool? isUnknownBiota,
     int? jumlahIndividu,
     String? kondisi,
@@ -70,7 +72,8 @@ class CreateReportState {
       isLoading: isLoading ?? this.isLoading,
       uploadProgress: uploadProgress ?? this.uploadProgress,
       selectedPhotos: selectedPhotos ?? this.selectedPhotos,
-      selectedBiota: selectedBiota ?? this.selectedBiota,
+      selectedBiota:
+          clearSelectedBiota ? null : (selectedBiota ?? this.selectedBiota),
       isUnknownBiota: isUnknownBiota ?? this.isUnknownBiota,
       jumlahIndividu: jumlahIndividu ?? this.jumlahIndividu,
       kondisi: kondisi ?? this.kondisi,
@@ -92,21 +95,25 @@ class CreateReportViewModel extends StateNotifier<CreateReportState> {
   final IBiotaRepository _biotaRepository;
   final ILocationService _locationService;
   final PointsAdminRepository? _pointsRepository;
+  final void Function()? _onPointsUpdated;
 
   CreateReportViewModel({
     required IReportRepository reportRepository,
     required IBiotaRepository biotaRepository,
     required ILocationService locationService,
     PointsAdminRepository? pointsRepository,
+    void Function()? onPointsUpdated,
   })  : _reportRepository = reportRepository,
         _biotaRepository = biotaRepository,
         _locationService = locationService,
         _pointsRepository = pointsRepository,
+        _onPointsUpdated = onPointsUpdated,
         super(CreateReportState());
 
   Future<void> fetchCurrentLocation() async {
     try {
       final loc = await _locationService.getCurrentGpsLocation();
+      if (!mounted) return;
       if (loc != null) {
         state = state.copyWith(
           latitude: loc.latitude,
@@ -116,6 +123,7 @@ class CreateReportViewModel extends StateNotifier<CreateReportState> {
         );
       }
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(errorMessage: 'Gagal mendapatkan lokasi GPS: $e');
     }
   }
@@ -153,12 +161,13 @@ class CreateReportViewModel extends StateNotifier<CreateReportState> {
 
   Future<void> selectBiotaById(String biotaId) async {
     final biota = await _biotaRepository.getBiotaById(biotaId);
+    if (!mounted) return;
     selectBiota(biota);
   }
 
   void selectUnknownBiota() {
     state = state.copyWith(
-      selectedBiota: null,
+      clearSelectedBiota: true,
       isUnknownBiota: true,
     );
   }
@@ -185,6 +194,8 @@ class CreateReportViewModel extends StateNotifier<CreateReportState> {
   }
 
   Future<void> submitReport(String userId) async {
+    if (state.isLoading) return;
+
     if (state.selectedPhotos.isEmpty) {
       state = state.copyWith(errorMessage: 'Minimal 1 foto bukti penemuan wajib disertakan.');
       return;
@@ -203,10 +214,16 @@ class CreateReportViewModel extends StateNotifier<CreateReportState> {
       return;
     }
 
-    state = state.copyWith(isLoading: true, errorMessage: null, uploadProgress: 0.0);
+    state = state.copyWith(
+      isLoading: true,
+      errorMessage: null,
+      isSuccess: false,
+      savedAsDraft: false,
+      uploadProgress: 0.0,
+    );
 
     try {
-      await _reportRepository.submitReport(
+      final submitRes = await _reportRepository.submitReport(
         userId: userId,
         idBiota: state.isUnknownBiota ? null : state.selectedBiota?.id,
         namaLokalBiota: state.isUnknownBiota ? 'Belum diketahui' : state.selectedBiota?.namaLokal,
@@ -218,6 +235,7 @@ class CreateReportViewModel extends StateNotifier<CreateReportState> {
         waktuPengamatan: state.waktuPengamatan,
         photoFiles: state.selectedPhotos,
         onUploadProgress: (progress) {
+          if (!mounted) return;
           state = state.copyWith(uploadProgress: progress);
         },
       );
@@ -228,34 +246,36 @@ class CreateReportViewModel extends StateNotifier<CreateReportState> {
             : (state.selectedBiota?.namaLokal ?? 'Belum diketahui'),
         kondisi: state.kondisi,
         photoCount: state.selectedPhotos.length,
-        isOfflineDraft: false,
+        isOfflineDraft: submitRes.savedAsDraft,
       );
 
-      try {
-        await _pointsRepository?.claimActivityPoints(
-          type: 'report_submit',
-          amount: 10,
-          reason: 'Mengirim Laporan Temuan Biota Laut',
-          referenceId: 'rpt_${DateTime.now().millisecondsSinceEpoch}',
-        );
-      } catch (_) {}
+      if (!submitRes.savedAsDraft) {
+        try {
+          await _pointsRepository?.claimActivityPoints(
+            type: 'report_submit',
+            amount: 10,
+            reason: 'Mengirim Laporan Temuan Biota Laut',
+            referenceId: 'rpt_submit_${submitRes.reportId}',
+          );
+          _onPointsUpdated?.call();
+        } catch (_) {}
+      }
 
-      state = state.copyWith(isLoading: false, isSuccess: true);
-    } on DailyQuotaExceededException catch (e) {
-      await FirebaseSuiteService.instance.logSubmitReport(
-        biotaName: state.isUnknownBiota
-            ? 'Belum diketahui'
-            : (state.selectedBiota?.namaLokal ?? 'Belum diketahui'),
-        kondisi: state.kondisi,
-        photoCount: state.selectedPhotos.length,
-        isOfflineDraft: true,
-      );
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
-        savedAsDraft: true,
+        isSuccess: !submitRes.savedAsDraft,
+        savedAsDraft: submitRes.savedAsDraft,
+      );
+    } on DailyQuotaExceededException catch (e) {
+      if (!mounted) return;
+      state = state.copyWith(
+        isLoading: false,
+        savedAsDraft: false,
         errorMessage: e.message,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: e.toString().replaceFirst('Exception: ', ''),
@@ -271,10 +291,19 @@ class CreateReportViewModel extends StateNotifier<CreateReportState> {
 
 final createReportViewModelProvider =
     StateNotifierProvider.autoDispose<CreateReportViewModel, CreateReportState>((ref) {
+  var isDisposed = false;
+  ref.onDispose(() => isDisposed = true);
+
   return CreateReportViewModel(
     reportRepository: ref.watch(reportRepositoryProvider),
     biotaRepository: ref.watch(biotaRepositoryProvider),
     locationService: ref.watch(locationServiceProvider),
     pointsRepository: ref.watch(pointsAdminRepositoryProvider),
+    onPointsUpdated: () {
+      if (isDisposed) return;
+      ref.invalidate(currentUserProfileProvider);
+      ref.invalidate(userPointSummaryProvider);
+      ref.invalidate(adminStatsProvider);
+    },
   );
 });

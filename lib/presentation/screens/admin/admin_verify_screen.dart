@@ -27,6 +27,17 @@ class _AdminVerifyScreenState extends ConsumerState<AdminVerifyScreen> {
   bool _br11Confirmed = false;
   BiotaModel? _correctedBiota;
   final _reasonController = TextEditingController();
+  late final Future<List<dynamic>> _detailsFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    final reportRepo = ref.read(reportRepositoryProvider);
+    _detailsFuture = Future.wait([
+      reportRepo.getExactLocation(widget.report.id),
+      reportRepo.getReportPhotos(widget.report.id),
+    ]);
+  }
 
   @override
   void dispose() {
@@ -75,14 +86,21 @@ class _AdminVerifyScreenState extends ConsumerState<AdminVerifyScreen> {
                 await ref.read(adminViewModelProvider.notifier).rejectReport(
                       reportId: widget.report.id,
                       adminId: adminId,
-                      reason: _reasonController.text,
+                      reason: _reasonController.text.trim(),
+                      reporterUserId: widget.report.idPengguna,
                     );
-                if (mounted) {
+                if (!mounted) return;
+                final err = ref.read(adminViewModelProvider).errorMessage;
+                if (err != null) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Laporan berhasil ditolak.')),
+                    SnackBar(content: Text(err), backgroundColor: AppColors.error),
                   );
-                  context.pop();
+                  return;
                 }
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Laporan berhasil ditolak.')),
+                );
+                context.pop();
               }
             },
             child: const Text('Tolak Laporan'),
@@ -134,14 +152,21 @@ class _AdminVerifyScreenState extends ConsumerState<AdminVerifyScreen> {
                 await ref.read(adminViewModelProvider.notifier).revokeReport(
                       reportId: widget.report.id,
                       adminId: adminId,
-                      reason: _reasonController.text,
+                      reason: _reasonController.text.trim(),
+                      reporterUserId: widget.report.idPengguna,
                     );
-                if (mounted) {
+                if (!mounted) return;
+                final err = ref.read(adminViewModelProvider).errorMessage;
+                if (err != null) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Laporan telah ditarik dari publik.')),
+                    SnackBar(content: Text(err), backgroundColor: AppColors.error),
                   );
-                  context.pop();
+                  return;
                 }
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Laporan telah ditarik dari publik.')),
+                );
+                context.pop();
               }
             },
             child: const Text('Tarik Laporan'),
@@ -154,7 +179,6 @@ class _AdminVerifyScreenState extends ConsumerState<AdminVerifyScreen> {
   @override
   Widget build(BuildContext context) {
     final adminState = ref.watch(adminViewModelProvider);
-    final reportRepo = ref.watch(reportRepositoryProvider);
     final allBiotaAsync = ref.watch(allBiotaListProvider);
     final List<BiotaModel> allBiotaList = allBiotaAsync.valueOrNull ?? [];
     final user = ref.watch(currentUserProfileProvider).valueOrNull;
@@ -166,13 +190,21 @@ class _AdminVerifyScreenState extends ConsumerState<AdminVerifyScreen> {
         title: const Text('Verifikasi Laporan'),
       ),
       body: FutureBuilder(
-        future: Future.wait([
-          reportRepo.getExactLocation(widget.report.id),
-          reportRepo.getReportPhotos(widget.report.id),
-        ]),
-        builder: (context, AsyncSnapshot<List<dynamic>> snapshot) {
+        future: _detailsFuture,
+        builder: (builderCtx, AsyncSnapshot<List<dynamic>> snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'Gagal memuat detail lokasi/foto laporan: ${snapshot.error}',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            );
           }
 
           final exactLoc = snapshot.data?[0] as ExactLocationModel?;
@@ -359,24 +391,38 @@ class _AdminVerifyScreenState extends ConsumerState<AdminVerifyScreen> {
                         child: FilledButton(
                           onPressed: (_br11Confirmed && !adminState.isLoading)
                               ? () async {
+                                  final originalBiotaName = allBiotaList
+                                      .where((b) => b.id == widget.report.idBiota)
+                                      .map((b) => b.namaLokal)
+                                      .firstOrNull;
                                   await ref.read(adminViewModelProvider.notifier).verifyReport(
                                         reportId: widget.report.id,
                                         adminId: user?.id ?? 'admin',
                                         report: widget.report,
                                         photoUrls: photoUrls,
                                         correctedBiotaId: _correctedBiota?.id,
-                                        correctedBiotaName: _correctedBiota?.namaLokal,
+                                        correctedBiotaName:
+                                            _correctedBiota?.namaLokal ?? originalBiotaName,
                                         br11PhotoConfirmed: _br11Confirmed,
                                       );
-                                  if (context.mounted) {
+                                  if (!context.mounted) return;
+                                  final err = ref.read(adminViewModelProvider).errorMessage;
+                                  if (err != null) {
                                     ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text('Laporan berhasil diverifikasi dan dipublikasikan!'),
-                                        backgroundColor: AppColors.success,
+                                      SnackBar(
+                                        content: Text(err),
+                                        backgroundColor: AppColors.error,
                                       ),
                                     );
-                                    context.pop();
+                                    return;
                                   }
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Laporan berhasil diverifikasi dan dipublikasikan!'),
+                                      backgroundColor: AppColors.success,
+                                    ),
+                                  );
+                                  context.pop();
                                 }
                               : null,
                           style: FilledButton.styleFrom(

@@ -6,6 +6,7 @@ import 'package:seaward/core/theme/app_colors.dart';
 import 'package:seaward/core/theme/app_spacing.dart';
 import 'package:seaward/core/theme/app_text_styles.dart';
 import 'package:seaward/data/models/point_and_withdrawal_models.dart';
+import 'package:seaward/presentation/widgets/payout_receipt_sheet.dart';
 import 'package:seaward/viewmodels/points_admin_viewmodel.dart';
 
 class WithdrawalHistoryScreen extends ConsumerStatefulWidget {
@@ -104,6 +105,89 @@ class _WithdrawalHistoryScreenState
       default:
         return Colors.grey;
     }
+  }
+
+  Widget _buildStatusTimeline(WithdrawalModel wd, bool isDark) {
+    if (wd.status == 'rejected') {
+      return const SizedBox.shrink();
+    }
+
+    final currentStep = wd.status == 'paid'
+        ? 2
+        : wd.status == 'approved'
+            ? 1
+            : 0;
+    const labels = ['Diajukan', 'Disetujui', 'Dana Masuk'];
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Row(
+        children: List.generate(labels.length * 2 - 1, (idx) {
+          if (idx.isOdd) {
+            final lineIndex = idx ~/ 2;
+            final completed = currentStep > lineIndex;
+            return Expanded(
+              child: Container(
+                height: 2.5,
+                margin: const EdgeInsets.only(bottom: 16),
+                color: completed
+                    ? AppColors.secondary
+                    : (isDark
+                        ? Colors.white.withValues(alpha: 0.14)
+                        : const Color(0xFFDCE7F2)),
+              ),
+            );
+          }
+
+          final stepIndex = idx ~/ 2;
+          final reached = currentStep >= stepIndex;
+          final isCurrent = currentStep == stepIndex;
+          final dotColor = reached
+              ? (stepIndex == 2 ? AppColors.secondary : AppColors.primary)
+              : (isDark
+                  ? Colors.white.withValues(alpha: 0.22)
+                  : const Color(0xFFCBD9E6));
+
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: reached ? dotColor : Colors.transparent,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: dotColor,
+                    width: isCurrent ? 2.5 : 1.5,
+                  ),
+                ),
+                child: Icon(
+                  reached ? Icons.check_rounded : Icons.circle,
+                  size: reached ? 13 : 6,
+                  color: reached ? Colors.white : dotColor,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                labels[stepIndex],
+                style: AppTextStyles.caption.copyWith(
+                  fontSize: 10.5,
+                  fontWeight: reached ? FontWeight.w800 : FontWeight.w500,
+                  color: reached
+                      ? (stepIndex == 2
+                          ? AppColors.secondary
+                          : (isDark ? Colors.white : AppColors.primaryDark))
+                      : (isDark
+                          ? AppColors.onSurfaceVariantDark
+                          : AppColors.onSurfaceVariant),
+                ),
+              ),
+            ],
+          );
+        }),
+      ),
+    );
   }
 
   @override
@@ -330,9 +414,10 @@ class _WithdrawalHistoryScreenState
                                               style: AppTextStyles.caption,
                                             ),
 
-                                            if (wd.status == 'paid' &&
-                                                wd.paymentReference != null) ...[
-                                              const SizedBox(height: 10),
+                                            _buildStatusTimeline(wd, isDark),
+
+                                            if (wd.status == 'paid') ...[
+                                              const SizedBox(height: 12),
                                               Container(
                                                 width: double.infinity,
                                                 padding:
@@ -343,12 +428,47 @@ class _WithdrawalHistoryScreenState
                                                   borderRadius:
                                                       BorderRadius.circular(10),
                                                 ),
-                                                child: Text(
-                                                  'Dana telah ditransfer • Ref: ${wd.paymentReference}',
-                                                  style: AppTextStyles.caption
-                                                      .copyWith(
-                                                    color: AppColors.secondary,
-                                                    fontWeight: FontWeight.w800,
+                                                child: Row(
+                                                  children: [
+                                                    const Icon(
+                                                      Icons.verified_rounded,
+                                                      size: 16,
+                                                      color: AppColors.secondary,
+                                                    ),
+                                                    const SizedBox(width: 8),
+                                                    Expanded(
+                                                      child: Text(
+                                                        'Dana telah ditransfer • Ref: ${wd.paymentReference ?? '-'}',
+                                                        style: AppTextStyles
+                                                            .caption
+                                                            .copyWith(
+                                                          color: AppColors
+                                                              .secondary,
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              const SizedBox(height: 10),
+                                              SizedBox(
+                                                width: double.infinity,
+                                                child: OutlinedButton.icon(
+                                                  onPressed: () =>
+                                                      showPayoutReceiptSheet(
+                                                    context,
+                                                    withdrawal: wd,
+                                                    showFullAccountNumber:
+                                                        false,
+                                                  ),
+                                                  icon: const Icon(
+                                                    Icons.receipt_long_rounded,
+                                                    size: 18,
+                                                  ),
+                                                  label: const Text(
+                                                    'Lihat Struk Bukti Transfer',
                                                   ),
                                                 ),
                                               ),
@@ -402,7 +522,23 @@ class _WithdrawalHistoryScreenState
                     child: _loadingTx
                         ? const Center(child: CircularProgressIndicator())
                         : _errorTx != null
-                            ? Center(child: Text(_errorTx!))
+                            ? Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(24),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(_errorTx!, textAlign: TextAlign.center),
+                                      const SizedBox(height: 12),
+                                      FilledButton(
+                                        onPressed: () =>
+                                            _loadPointHistory(page: 1),
+                                        child: const Text('Coba Lagi'),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              )
                             : _transactions.isEmpty
                                 ? const Center(
                                     child: Text(

@@ -46,8 +46,10 @@ class ProfileViewModel extends StateNotifier<ProfileState> {
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
       final user = await _authRepository.getCurrentUserProfile();
+      if (!mounted) return;
       state = state.copyWith(isLoading: false, userModel: user);
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(isLoading: false, errorMessage: e.toString());
     }
   }
@@ -57,6 +59,7 @@ class ProfileViewModel extends StateNotifier<ProfileState> {
     String? phone,
     required String background,
   }) async {
+    if (state.isLoading) return;
     state = state.copyWith(isLoading: true, errorMessage: null, isSuccess: false);
     try {
       await _authRepository.updateProfile(
@@ -65,12 +68,14 @@ class ProfileViewModel extends StateNotifier<ProfileState> {
         background: background,
       );
       final updated = await _authRepository.getCurrentUserProfile();
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         userModel: updated,
         isSuccess: true,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: e.toString().replaceFirst('Exception: ', ''),
@@ -79,14 +84,21 @@ class ProfileViewModel extends StateNotifier<ProfileState> {
   }
 
   Future<void> deleteAccount({required String password}) async {
-    state = state.copyWith(isLoading: true, errorMessage: null);
+    if (state.isLoading) return;
+    state = state.copyWith(
+      isLoading: true,
+      errorMessage: null,
+      isAccountDeleted: false,
+    );
     try {
       await _authRepository.deleteAccount(password: password);
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         isAccountDeleted: true,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: e.toString().replaceFirst('Exception: ', ''),

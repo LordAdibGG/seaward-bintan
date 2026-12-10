@@ -1,22 +1,23 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:seaward/core/providers/app_providers.dart';
 import 'package:seaward/core/theme/app_colors.dart';
 import 'package:seaward/core/theme/app_text_styles.dart';
 import 'package:seaward/data/models/contact_model.dart';
 
-class ContactScreen extends StatelessWidget {
+final emergencyContactsProvider =
+    StreamProvider.autoDispose<List<ContactModel>>((ref) {
+  return ref.watch(contactRepositoryProvider).getContacts();
+});
+
+class ContactScreen extends ConsumerWidget {
   const ContactScreen({super.key});
 
-  Future<List<ContactModel>> _loadSeedContacts() async {
-    final jsonStr = await rootBundle.loadString('assets/data/seed_contacts.json');
-    final List<dynamic> list = jsonDecode(jsonStr);
-    return list.map((item) => ContactModel.fromJson(item)).toList();
-  }
-
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final contactsAsync = ref.watch(emergencyContactsProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bottomPadding = MediaQuery.of(context).padding.bottom;
     return Scaffold(
@@ -127,14 +128,13 @@ class ContactScreen extends StatelessWidget {
               ),
               const SizedBox(height: 12),
 
-              FutureBuilder<List<ContactModel>>(
-                future: _loadSeedContacts(),
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-
-                  final contacts = snapshot.data ?? [];
+              contactsAsync.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (err, _) => Text(
+                  'Gagal memuat kontak instansi: $err',
+                  style: AppTextStyles.bodySmall.copyWith(color: AppColors.error),
+                ),
+                data: (contacts) {
                   if (contacts.isEmpty) {
                     return const Text('Tidak ada kontak instansi.');
                   }

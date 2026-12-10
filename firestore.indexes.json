@@ -17,6 +17,14 @@
       ]
     },
     {
+      "collectionGroup": "LaporanBiota",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status_verifikasi", "order": "ASCENDING" },
+        { "fieldPath": "waktu_verifikasi", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "Biota",
       "queryScope": "COLLECTION",
       "fields": [
@@ -29,6 +37,8 @@
       "collectionGroup": "Biota",
       "queryScope": "COLLECTION",
       "fields": [
+        { "fieldPath": "status_publikasi", "order": "ASCENDING" },
+        { "fieldPath": "dihapus", "order": "ASCENDING" },
         { "fieldPath": "waktu_diubah", "order": "ASCENDING" }
       ]
     },

@@ -1,6 +1,11 @@
 const express = require('express');
 const { z } = require('zod');
 const { pool } = require('../config/db');
+const {
+  admin,
+  initFirebaseAdmin,
+  hasServiceAccountCredential,
+} = require('../config/firebase');
 const { requireAuth, requireAdmin } = require('../middlewares/authMiddleware');
 const {
   adjustPointsByAdmin,
@@ -17,6 +22,7 @@ const {
   getAppSettings,
   updateAppSettings,
 } = require('../services/settingsService');
+const { syncFirebaseUsersToMysql } = require('../services/userSyncService');
 const ApiError = require('../utils/apiError');
 
 const router = express.Router();
@@ -60,6 +66,49 @@ router.get('/admin/stats', async (_req, res, next) => {
         pendingWithdrawalsCount: Number(wdStats.pending_withdrawals_count || 0),
         approvedWithdrawalsCount: Number(wdStats.approved_withdrawals_count || 0),
       },
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+const syncUsersBodySchema = z.object({
+  users: z
+    .array(
+      z.object({
+        firebaseUid: z.string().trim().min(1).max(128),
+        email: z.string().trim().email().max(191),
+        nama: z.string().trim().max(100).optional(),
+        foto: z.string().nullable().optional(),
+        nomorTelepon: z.string().nullable().optional(),
+        latarBelakang: z.string().optional(),
+        authProviders: z.union([z.array(z.string()), z.string()]).optional(),
+        statusAkun: z.string().optional(),
+        role: z.string().optional(),
+      })
+    )
+    .max(2000)
+    .optional()
+    .default([]),
+});
+
+/**
+ * POST /api/admin/users/sync-firebase
+ * Menarik seluruh akun pengguna lama dari Firebase Auth (jika serviceAccountKey.json ada)
+ * dan/atau batch dokumen Firestore 'Pengguna' dari aplikasi Admin ke tabel `users` MySQL.
+ */
+router.post('/admin/users/sync-firebase', async (req, res, next) => {
+  try {
+    const body = syncUsersBodySchema.parse(req.body || {});
+    const result = await syncFirebaseUsersToMysql(body.users);
+
+    return res.status(200).json({
+      success: true,
+      message:
+        result.totalProcessed > 0
+          ? `Sinkronisasi berhasil: ${result.insertedCount} pengguna baru ditambahkan, ${result.updatedCount} diperbarui.`
+          : 'Tidak ada data pengguna baru yang diterima untuk disinkronkan.',
+      data: result,
     });
   } catch (error) {
     return next(error);
@@ -265,7 +314,7 @@ router.put('/admin/users/:id/status', async (req, res, next) => {
 
     const body = updateStatusSchema.parse(req.body);
     const [rows] = await pool.execute(
-      'SELECT id, role FROM users WHERE id = ? LIMIT 1',
+      'SELECT id, firebase_uid, role FROM users WHERE id = ? LIMIT 1',
       [targetUserId]
     );
 
@@ -277,6 +326,30 @@ router.put('/admin/users/:id/status', async (req, res, next) => {
       body.statusAkun,
       targetUserId,
     ]);
+
+    // Sinkronkan status_akun ke Firestore Pengguna + disable/revoke Firebase Auth
+    const targetFirebaseUid = rows[0].firebase_uid;
+    if (targetFirebaseUid && hasServiceAccountCredential()) {
+      try {
+        initFirebaseAdmin();
+        await admin
+          .firestore()
+          .collection('Pengguna')
+          .doc(targetFirebaseUid)
+          .set({ status_akun: body.statusAkun }, { merge: true });
+        await admin.auth().updateUser(targetFirebaseUid, {
+          disabled: body.statusAkun !== 'aktif',
+        });
+        if (body.statusAkun !== 'aktif') {
+          await admin.auth().revokeRefreshTokens(targetFirebaseUid);
+        }
+      } catch (syncErr) {
+        console.warn(
+          '[AdminStatusSync] Gagal menyinkronkan status ke Firebase:',
+          syncErr.message
+        );
+      }
+    }
 
     return res.status(200).json({
       success: true,
@@ -398,8 +471,9 @@ const markPaidSchema = z.object({
   paymentReference: z
     .string()
     .trim()
-    .min(4, 'Nomor referensi transfer minimal 4 karakter')
-    .max(120),
+    .max(120)
+    .optional()
+    .default(''),
 });
 
 /**

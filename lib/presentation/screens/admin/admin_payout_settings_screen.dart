@@ -69,18 +69,17 @@ class _AdminPayoutSettingsScreenState
             activePaymentMethods: _selectedMethods.toList(),
           );
 
+      if (!mounted) return;
       ref.invalidate(adminPayoutSettingsProvider);
       ref.invalidate(userPointSummaryProvider);
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Pengaturan penukaran poin berhasil disimpan di MySQL!'),
-            backgroundColor: AppColors.secondary,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Pengaturan penukaran poin berhasil disimpan!'),
+          backgroundColor: AppColors.secondary,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -135,7 +134,10 @@ class _AdminPayoutSettingsScreenState
           ),
           data: (settings) {
             if (!_isInitialized) {
-              _rateCtrl.text = settings.pointToIdrRate.toStringAsFixed(0);
+              final r = settings.pointToIdrRate;
+              _rateCtrl.text = r == r.roundToDouble()
+                  ? r.toStringAsFixed(0)
+                  : r.toString();
               _minPointsCtrl.text = settings.minWithdrawPoints.toString();
               _maxPendingCtrl.text = settings.maxPendingWithdrawals.toString();
               _selectedMethods

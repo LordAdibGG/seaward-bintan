@@ -7,7 +7,7 @@ import 'package:seaward/core/providers/app_providers.dart';
 import 'package:seaward/core/theme/app_colors.dart';
 import 'package:seaward/core/theme/app_spacing.dart';
 import 'package:seaward/core/theme/app_text_styles.dart';
-import 'package:seaward/data/models/quiz_model.dart';
+import 'package:seaward/viewmodels/quiz_viewmodel.dart';
 
 class QuizHistoryScreen extends ConsumerWidget {
   const QuizHistoryScreen({super.key});
@@ -41,41 +41,32 @@ class QuizHistoryScreen extends ConsumerWidget {
       );
     }
 
-    final quizRepo = ref.watch(quizRepositoryProvider);
+    final historyAsync = ref.watch(userQuizHistoryProvider(user.uid));
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Riwayat Kuis'),
       ),
-      body: StreamBuilder<List<QuizResultModel>>(
-        stream: quizRepo.getUserHistory(user.uid),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          if (snapshot.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.error_outline, size: 48, color: AppColors.error),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Gagal memuat riwayat kuis: ${snapshot.error}',
-                      style: AppTextStyles.bodyMedium,
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
+      body: historyAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (err, _) => Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.error_outline, size: 48, color: AppColors.error),
+                const SizedBox(height: 16),
+                Text(
+                  'Gagal memuat riwayat kuis: $err',
+                  style: AppTextStyles.bodyMedium,
+                  textAlign: TextAlign.center,
                 ),
-              ),
-            );
-          }
-
-          final results = snapshot.data ?? [];
-
+              ],
+            ),
+          ),
+        ),
+        data: (results) {
           if (results.isEmpty) {
             return Center(
               child: Padding(

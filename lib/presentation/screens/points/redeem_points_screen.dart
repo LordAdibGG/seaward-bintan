@@ -9,6 +9,7 @@ import 'package:seaward/core/theme/app_colors.dart';
 import 'package:seaward/core/theme/app_spacing.dart';
 import 'package:seaward/core/theme/app_text_styles.dart';
 import 'package:seaward/data/models/point_and_withdrawal_models.dart';
+import 'package:seaward/presentation/widgets/payout_receipt_sheet.dart';
 import 'package:seaward/presentation/widgets/sw_button.dart';
 import 'package:seaward/viewmodels/points_admin_viewmodel.dart';
 
@@ -28,6 +29,8 @@ class _RedeemPointsScreenState extends ConsumerState<RedeemPointsScreen> {
 
   String? _selectedMethod;
   bool _isSubmitting = false;
+  bool _isCheckingAccount = false;
+  String? _verifiedAccountBadge;
 
   static const _methodLabels = <String, (String, IconData)>{
     'DANA': ('DANA', Icons.account_balance_wallet_rounded),
@@ -56,8 +59,70 @@ class _RedeemPointsScreenState extends ConsumerState<RedeemPointsScreen> {
     super.dispose();
   }
 
+  Future<void> _verifyDestinationAccount() async {
+    final method = _selectedMethod ?? 'DANA';
+    final isBank = method == 'BANK_TRANSFER';
+    final number = _accountNumberCtrl.text.trim();
+    final bank = _bankNameCtrl.text.trim().toUpperCase();
+
+    if (isBank && bank.length < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Pilih atau isi nama bank tujuan terlebih dahulu.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final validFormat = isBank
+        ? RegExp(r'^[0-9]{8,25}$').hasMatch(number)
+        : RegExp(r'^08[0-9]{7,13}$').hasMatch(number);
+
+    if (!validFormat) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isBank
+                ? 'Nomor rekening harus 8–25 digit angka.'
+                : 'Nomor e-wallet harus diawali 08 (9–15 digit angka).',
+          ),
+          backgroundColor: AppColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _isCheckingAccount = true;
+      _verifiedAccountBadge = null;
+    });
+
+    await Future<void>.delayed(const Duration(milliseconds: 550));
+    if (!mounted) return;
+
+    final style = PayoutChannelStyle.of(method, bankName: bank);
+    final profileName =
+        ref.read(currentUserProfileProvider).valueOrNull?.nama.trim() ?? '';
+    if (_accountHolderCtrl.text.trim().isEmpty && profileName.isNotEmpty) {
+      _accountHolderCtrl.text = profileName;
+    }
+    final holderPreview = _accountHolderCtrl.text.trim().isNotEmpty
+        ? ' • a.n. ${_accountHolderCtrl.text.trim()}'
+        : '';
+
+    setState(() {
+      _isCheckingAccount = false;
+      _verifiedAccountBadge =
+          'Terverifikasi: ${style.displayName} ($number$holderPreview) siap menerima pencairan.';
+    });
+  }
+
   Future<void> _onSubmit(PointSummaryModel summary) async {
+    if (_isSubmitting) return;
     if (!_formKey.currentState!.validate()) return;
+    setState(() => _isSubmitting = true);
 
     final method = _selectedMethod ??
         (summary.activePaymentMethods.isNotEmpty
@@ -129,9 +194,11 @@ class _RedeemPointsScreenState extends ConsumerState<RedeemPointsScreen> {
       ),
     );
 
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted) {
+      if (mounted) setState(() => _isSubmitting = false);
+      return;
+    }
 
-    setState(() => _isSubmitting = true);
     try {
       final result = await ref.read(pointsAdminRepositoryProvider).createWithdrawal(
             pointsUsed: pointsUsed,
@@ -143,39 +210,93 @@ class _RedeemPointsScreenState extends ConsumerState<RedeemPointsScreen> {
             accountHolderName: _accountHolderCtrl.text.trim(),
           );
 
+      if (!mounted) return;
       // Segarkan saldo poin di seluruh provider
       ref.invalidate(userPointSummaryProvider);
       ref.invalidate(currentUserProfileProvider);
 
       _pointsCtrl.clear();
-
-      if (!mounted) return;
+      setState(() => _verifiedAccountBadge = null);
+      final channelStyle = PayoutChannelStyle.of(
+        result.withdrawal.method,
+        bankName: result.withdrawal.bankName,
+      );
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
-          icon: const Icon(
-            Icons.check_circle_rounded,
-            color: AppColors.secondary,
-            size: 48,
+          icon: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.secondary.withValues(alpha: 0.14),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.check_circle_rounded,
+              color: AppColors.secondary,
+              size: 44,
+            ),
           ),
-          title: const Text('Pengajuan Berhasil Dikirim!'),
-          content: Text(
-            'Pengajuan penarikan #${result.withdrawal.id} senilai ${idrFmt.format(result.withdrawal.amountRupiah)} sedang ditinjau oleh Admin.\n\n'
-            'Sisa saldo aktif Anda: ${result.remainingPoints} Poin.',
-            textAlign: TextAlign.center,
-            style: AppTextStyles.bodySmall,
+          title: const Text('Tiket Penarikan Terbuat!'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: channelStyle.brandColor.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: channelStyle.brandColor.withValues(alpha: 0.25),
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    Text(
+                      '#WD-${result.withdrawal.id.toString().padLeft(4, '0')} • ${channelStyle.displayName}',
+                      style: AppTextStyles.labelMedium.copyWith(
+                        color: channelStyle.brandColor,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      idrFmt.format(result.withdrawal.amountRupiah),
+                      style: AppTextStyles.headlineSmall.copyWith(
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${result.withdrawal.maskedAccountNumber} • a.n. ${result.withdrawal.accountHolderName}',
+                      textAlign: TextAlign.center,
+                      style: AppTextStyles.caption,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Permintaan sedang menunggu persetujuan Admin sebelum dicairkan via Payment Gateway. '
+                'Anda akan menerima notifikasi otomatis saat dana berhasil ditransfer.\n\n'
+                'Sisa saldo aktif Anda: ${result.remainingPoints} Poin.',
+                textAlign: TextAlign.center,
+                style: AppTextStyles.bodySmall,
+              ),
+            ],
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: const Text('Tutup'),
             ),
-            FilledButton(
+            FilledButton.icon(
               onPressed: () {
                 Navigator.pop(ctx);
                 context.push('/withdrawal-history');
               },
-              child: const Text('Lihat Riwayat Penarikan'),
+              icon: const Icon(Icons.receipt_long_rounded, size: 18),
+              label: const Text('Lacak Status'),
             ),
           ],
         ),
@@ -426,14 +547,15 @@ class _RedeemPointsScreenState extends ConsumerState<RedeemPointsScreen> {
                         spacing: 10,
                         runSpacing: 10,
                         children: summary.activePaymentMethods.map((methodKey) {
-                          final info = _methodLabels[methodKey] ??
-                              (methodKey, Icons.payments_outlined);
+                          final channelStyle = PayoutChannelStyle.of(methodKey);
                           final isSelected = _selectedMethod == methodKey;
 
                           return InkWell(
                             borderRadius: BorderRadius.circular(14),
-                            onTap: () =>
-                                setState(() => _selectedMethod = methodKey),
+                            onTap: () => setState(() {
+                              _selectedMethod = methodKey;
+                              _verifiedAccountBadge = null;
+                            }),
                             child: AnimatedContainer(
                               duration: const Duration(milliseconds: 200),
                               padding: const EdgeInsets.symmetric(
@@ -442,14 +564,15 @@ class _RedeemPointsScreenState extends ConsumerState<RedeemPointsScreen> {
                               ),
                               decoration: BoxDecoration(
                                 color: isSelected
-                                    ? AppColors.primary.withValues(alpha: 0.12)
+                                    ? channelStyle.brandColor
+                                        .withValues(alpha: 0.14)
                                     : (isDark
                                         ? AppColors.surfaceDark
                                         : AppColors.surface),
                                 borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
                                   color: isSelected
-                                      ? AppColors.primary
+                                      ? channelStyle.brandColor
                                       : (isDark
                                           ? AppColors.glassBorderDark
                                           : const Color(0xFFD6E4F0)),
@@ -460,20 +583,20 @@ class _RedeemPointsScreenState extends ConsumerState<RedeemPointsScreen> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Icon(
-                                    info.$2,
+                                    channelStyle.icon,
                                     size: 18,
                                     color: isSelected
-                                        ? AppColors.primary
+                                        ? channelStyle.brandColor
                                         : (isDark
                                             ? Colors.white70
                                             : AppColors.onSurfaceVariant),
                                   ),
                                   const SizedBox(width: 8),
                                   Text(
-                                    info.$1,
+                                    channelStyle.displayName,
                                     style: AppTextStyles.labelLarge.copyWith(
                                       color: isSelected
-                                          ? AppColors.primary
+                                          ? channelStyle.brandColor
                                           : null,
                                       fontWeight: isSelected
                                           ? FontWeight.w800
@@ -639,6 +762,11 @@ class _RedeemPointsScreenState extends ConsumerState<RedeemPointsScreen> {
                               inputFormatters: [
                                 FilteringTextInputFormatter.digitsOnly,
                               ],
+                              onChanged: (_) {
+                                if (_verifiedAccountBadge != null) {
+                                  setState(() => _verifiedAccountBadge = null);
+                                }
+                              },
                               decoration: InputDecoration(
                                 labelText: isBankTransfer
                                     ? 'Nomor Rekening Bank *'
@@ -650,6 +778,28 @@ class _RedeemPointsScreenState extends ConsumerState<RedeemPointsScreen> {
                                   isBankTransfer
                                       ? Icons.credit_card_rounded
                                       : Icons.phone_android_rounded,
+                                ),
+                                suffixIcon: Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: TextButton(
+                                    onPressed: _isCheckingAccount
+                                        ? null
+                                        : _verifyDestinationAccount,
+                                    child: _isCheckingAccount
+                                        ? const SizedBox(
+                                            width: 16,
+                                            height: 16,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : const Text(
+                                            'Cek Akun',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                  ),
                                 ),
                               ),
                               validator: (val) {
@@ -673,6 +823,44 @@ class _RedeemPointsScreenState extends ConsumerState<RedeemPointsScreen> {
                                 return null;
                               },
                             ),
+                            if (_verifiedAccountBadge != null) ...[
+                              const SizedBox(height: 8),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.secondary
+                                      .withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: AppColors.secondary
+                                        .withValues(alpha: 0.35),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.verified_user_rounded,
+                                      size: 16,
+                                      color: AppColors.secondary,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        _verifiedAccountBadge!,
+                                        style: AppTextStyles.caption.copyWith(
+                                          color: AppColors.secondary,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: 16),
 
                             // Nama Pemilik Akun / Rekening

@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:seaward/core/theme/app_colors.dart';
 import 'package:seaward/core/theme/app_text_styles.dart';
@@ -218,11 +219,13 @@ class AppAvatar extends StatelessWidget {
         ? name.trim().split(' ').map((e) => e.isNotEmpty ? e[0] : '').take(2).join().toUpperCase()
         : 'U';
 
+    final hasUrl = imageUrl != null && imageUrl!.isNotEmpty;
     final avatar = CircleAvatar(
       radius: radius,
       backgroundColor: AppColors.primaryContainer,
-      backgroundImage: imageUrl != null && imageUrl!.isNotEmpty ? NetworkImage(imageUrl!) : null,
-      child: imageUrl == null || imageUrl!.isEmpty
+      backgroundImage: hasUrl ? CachedNetworkImageProvider(imageUrl!) : null,
+      onBackgroundImageError: hasUrl ? (_, __) {} : null,
+      child: !hasUrl
           ? Text(
               initials,
               style: AppTextStyles.titleMedium.copyWith(

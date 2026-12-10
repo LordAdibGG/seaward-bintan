@@ -48,6 +48,13 @@ class ArticleRepository implements IArticleRepository {
   @override
   Future<void> seedInitialArticlesIfEmpty() async {
     try {
+      // Cek terlebih dahulu agar tidak menimpa artikel yang sudah ada/diedit di Firestore
+      final existing = await _firestoreService
+          .getArticlesStream()
+          .first
+          .timeout(const Duration(seconds: 4));
+      if (existing.isNotEmpty) return;
+
       final jsonStr = await rootBundle.loadString('assets/data/seed_articles.json');
       final List<dynamic> list = jsonDecode(jsonStr);
       final articles = list.map((item) => ArticleModel.fromJson(item)).toList();

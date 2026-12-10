@@ -104,12 +104,14 @@ class AdminUsersNotifier extends StateNotifier<AdminUsersState> {
         page: nextPage,
         limit: 15,
       );
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         users: res.items,
         pagination: res.pagination,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: formatCleanError(e),
@@ -199,12 +201,14 @@ class AdminWithdrawalsNotifier extends StateNotifier<AdminWithdrawalsState> {
         page: nextPage,
         limit: 15,
       );
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         items: res.items,
         pagination: res.pagination,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: formatCleanError(e),
@@ -213,48 +217,64 @@ class AdminWithdrawalsNotifier extends StateNotifier<AdminWithdrawalsState> {
   }
 
   Future<String?> approve(int withdrawalId) async {
+    if (state.isProcessingAction) return 'Aksi lain sedang diproses.';
     state = state.copyWith(isProcessingAction: true, errorMessage: null);
     try {
       await _repo.approveWithdrawal(withdrawalId);
+      if (!mounted) return null;
       await loadWithdrawals(page: state.pagination.page);
-      state = state.copyWith(isProcessingAction: false);
+      if (mounted) state = state.copyWith(isProcessingAction: false);
       return null;
     } catch (e) {
       final msg = formatCleanError(e);
-      state = state.copyWith(isProcessingAction: false);
+      if (mounted) state = state.copyWith(isProcessingAction: false);
       return msg;
     }
   }
 
   Future<String?> reject(int withdrawalId, String reason) async {
+    if (state.isProcessingAction) return 'Aksi lain sedang diproses.';
     state = state.copyWith(isProcessingAction: true, errorMessage: null);
     try {
       await _repo.rejectWithdrawal(withdrawalId: withdrawalId, reason: reason);
+      if (!mounted) return null;
       await loadWithdrawals(page: state.pagination.page);
-      state = state.copyWith(isProcessingAction: false);
+      if (mounted) state = state.copyWith(isProcessingAction: false);
       return null;
     } catch (e) {
       final msg = formatCleanError(e);
-      state = state.copyWith(isProcessingAction: false);
+      if (mounted) state = state.copyWith(isProcessingAction: false);
       return msg;
     }
   }
 
-  Future<String?> markPaid(int withdrawalId, String paymentReference) async {
+  Future<({WithdrawalModel? withdrawal, String? error})> markPaidWithResult(
+    int withdrawalId,
+    String paymentReference,
+  ) async {
+    if (state.isProcessingAction) {
+      return (withdrawal: null, error: 'Aksi lain sedang diproses.');
+    }
     state = state.copyWith(isProcessingAction: true, errorMessage: null);
     try {
-      await _repo.markWithdrawalPaid(
+      final updated = await _repo.markWithdrawalPaid(
         withdrawalId: withdrawalId,
         paymentReference: paymentReference,
       );
+      if (!mounted) return (withdrawal: updated, error: null);
       await loadWithdrawals(page: state.pagination.page);
-      state = state.copyWith(isProcessingAction: false);
-      return null;
+      if (mounted) state = state.copyWith(isProcessingAction: false);
+      return (withdrawal: updated, error: null);
     } catch (e) {
       final msg = formatCleanError(e);
-      state = state.copyWith(isProcessingAction: false);
-      return msg;
+      if (mounted) state = state.copyWith(isProcessingAction: false);
+      return (withdrawal: null, error: msg);
     }
+  }
+
+  Future<String?> markPaid(int withdrawalId, String paymentReference) async {
+    final res = await markPaidWithResult(withdrawalId, paymentReference);
+    return res.error;
   }
 }
 

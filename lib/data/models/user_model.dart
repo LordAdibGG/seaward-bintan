@@ -56,7 +56,8 @@ class UserModel extends Equatable {
     DateTime parsedCreated = DateTime.now();
     if (json['createdAt'] != null) {
       parsedCreated =
-          DateTime.tryParse(json['createdAt'].toString()) ?? DateTime.now();
+          DateTime.tryParse(json['createdAt'].toString())?.toLocal() ??
+              DateTime.now();
     }
 
     return UserModel(

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
@@ -36,11 +37,13 @@ class LocalDatabaseService {
 
   final bool _useMemoryOnly;
   Database? _database;
+  Future<Database>? _initializingFuture;
 
   // Penyimpanan fallback aman untuk platform Web (di mana sqflite tidak didukung secara native)
   // maupun pengujian unit.
   Map<String, QuizLevelProgressModel> _memoryProgressStore = {};
   Map<String, QuizBadgeModel> _memoryBadgeStore = {};
+  final Map<String, BiotaModel> _memoryKatalogStore = {};
 
   String _progressKey(String userId, int level) => '${userId.trim()}::$level';
   String _badgeKey(String userId, int level) => '${userId.trim()}::$level';
@@ -52,7 +55,8 @@ class LocalDatabaseService {
       );
     }
     if (_database != null) return _database!;
-    _database = await _initDatabase();
+    _initializingFuture ??= _initDatabase();
+    _database = await _initializingFuture!;
     return _database!;
   }
 
@@ -68,14 +72,25 @@ class LocalDatabaseService {
     return await openDatabase(
       path,
       version: databaseSchemaVersion,
+      onConfigure: (db) async {
+        // Aktifkan penegakan FOREIGN KEY ON DELETE CASCADE di SQLite
+        await db.execute('PRAGMA foreign_keys = ON');
+      },
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
+      onDowngrade: onDatabaseDowngradeDelete,
       onOpen: _onOpen,
     );
   }
 
   Future<void> _onOpen(Database db) async {
     await _ensureQuizTables(db);
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_draf_foto_id_draft ON draf_foto (id_draft)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_katalog_filter ON katalog_cache (dihapus, status_publikasi, id_kelompok)',
+    );
   }
 
   Future<void> _ensureQuizTables(Database db) async {
@@ -314,6 +329,13 @@ class LocalDatabaseService {
   // ==========================================
 
   Future<void> upsertKatalogCache(List<BiotaModel> items) async {
+    for (final item in items) {
+      if (item.dihapus || item.statusPublikasi != 'terbit') {
+        _memoryKatalogStore.remove(item.id);
+      } else {
+        _memoryKatalogStore[item.id] = item;
+      }
+    }
     if (_useMemoryOnly) return;
     final db = await database;
     final batch = db.batch();
@@ -337,7 +359,37 @@ class LocalDatabaseService {
     String? statusIucn,
     String? statusPerlindungan,
   }) async {
-    if (_useMemoryOnly) return [];
+    if (_useMemoryOnly) {
+      final q = query?.trim().toLowerCase() ?? '';
+      return _memoryKatalogStore.values.where((b) {
+        if (b.dihapus || b.statusPublikasi != 'terbit') return false;
+        if (q.isNotEmpty &&
+            !b.namaLokal.toLowerCase().contains(q) &&
+            !b.namaIlmiah.toLowerCase().contains(q)) {
+          return false;
+        }
+        if (idKelompok != null &&
+            idKelompok.isNotEmpty &&
+            idKelompok != 'semua' &&
+            b.idKelompok != idKelompok) {
+          return false;
+        }
+        if (statusIucn != null &&
+            statusIucn.isNotEmpty &&
+            statusIucn != 'semua' &&
+            b.statusIucn != statusIucn) {
+          return false;
+        }
+        if (statusPerlindungan != null &&
+            statusPerlindungan.isNotEmpty &&
+            statusPerlindungan != 'semua' &&
+            b.statusPerlindungan != statusPerlindungan) {
+          return false;
+        }
+        return true;
+      }).toList()
+        ..sort((a, b) => a.namaLokal.compareTo(b.namaLokal));
+    }
     final db = await database;
     String whereClause = 'dihapus = 0 AND status_publikasi = ?';
     List<dynamic> whereArgs = ['terbit'];
@@ -585,8 +637,26 @@ class LocalDatabaseService {
     if (_useMemoryOnly) return;
 
     final db = await database;
+    // Hapus berkas foto draf tersimpan di disk sebelum membersihkan tabel
+    try {
+      final photoRows = await db.query('draf_foto', columns: ['local_path']);
+      for (final row in photoRows) {
+        final pathStr = row['local_path']?.toString();
+        if (pathStr != null && pathStr.contains('seaward_draft_photos')) {
+          final f = File(pathStr);
+          if (f.existsSync()) {
+            try {
+              await f.delete();
+            } catch (_) {}
+          }
+        }
+      }
+    } catch (_) {}
+
     await db.delete('draf_foto');
     await db.delete('draf_laporan');
     await db.delete('status_laporan_terakhir');
+    await db.delete('progres_level_kuis');
+    await db.delete('lencana_pengguna');
   }
 }

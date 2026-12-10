@@ -10,7 +10,11 @@ import 'package:seaward/viewmodels/catalog_viewmodel.dart';
 class AdminCatalogScreen extends ConsumerWidget {
   const AdminCatalogScreen({super.key});
 
-  void _showBiotaFormDialog(BuildContext context, WidgetRef ref, [BiotaModel? existing]) {
+  Future<void> _showBiotaFormDialog(
+    BuildContext context,
+    WidgetRef ref, [
+    BiotaModel? existing,
+  ]) async {
     final formKey = GlobalKey<FormState>();
     final namaLokalCtrl = TextEditingController(text: existing?.namaLokal ?? '');
     final namaIlmiahCtrl = TextEditingController(text: existing?.namaIlmiah ?? '');
@@ -26,10 +30,11 @@ class AdminCatalogScreen extends ConsumerWidget {
     String statusPerlindungan = existing?.statusPerlindungan ?? 'dilindungi';
     String statusPublikasi = existing?.statusPublikasi ?? 'terbit';
 
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
+    try {
+      final savedBiota = await showDialog<BiotaModel>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (dialogCtx, setState) => AlertDialog(
           title: Text(existing == null ? 'Tambah Biota Baru' : 'Ubah Data Biota'),
           content: Form(
             key: formKey,
@@ -157,13 +162,7 @@ class AdminCatalogScreen extends ConsumerWidget {
                     statusPublikasi: statusPublikasi,
                   );
 
-                  Navigator.pop(ctx);
-                  await ref.read(adminViewModelProvider.notifier).saveBiota(biota);
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Katalog biota berhasil diperbarui.')),
-                    );
-                  }
+                  Navigator.pop(ctx, biota);
                 }
               },
               child: const Text('Simpan'),
@@ -172,6 +171,36 @@ class AdminCatalogScreen extends ConsumerWidget {
         ),
       ),
     );
+
+      if (savedBiota == null) return;
+      await ref.read(adminViewModelProvider.notifier).saveBiota(savedBiota);
+      if (!context.mounted) return;
+      final err = ref.read(adminViewModelProvider).errorMessage;
+      if (err != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(err), backgroundColor: AppColors.error),
+        );
+        return;
+      }
+      await ref.read(catalogViewModelProvider.notifier).loadBiotaList();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Katalog biota berhasil diperbarui.'),
+            backgroundColor: AppColors.success,
+          ),
+        );
+      }
+    } finally {
+      namaLokalCtrl.dispose();
+      namaIlmiahCtrl.dispose();
+      ciriCtrl.dispose();
+      habitatCtrl.dispose();
+      penyebaranCtrl.dispose();
+      ancamanCtrl.dispose();
+      urlFotoCtrl.dispose();
+      sumberCtrl.dispose();
+    }
   }
 
   @override
@@ -236,6 +265,15 @@ class AdminCatalogScreen extends ConsumerWidget {
 
                             if (confirm == true) {
                               await ref.read(adminViewModelProvider.notifier).deleteBiota(item.id);
+                              if (!context.mounted) return;
+                              final err = ref.read(adminViewModelProvider).errorMessage;
+                              if (err != null) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(err), backgroundColor: AppColors.error),
+                                );
+                                return;
+                              }
+                              await ref.read(catalogViewModelProvider.notifier).loadBiotaList();
                               if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(content: Text('Biota telah dihapus dari katalog.')),

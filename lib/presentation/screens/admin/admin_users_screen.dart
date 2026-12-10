@@ -1,10 +1,14 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:seaward/core/providers/app_providers.dart';
 import 'package:seaward/core/theme/app_colors.dart';
 import 'package:seaward/core/theme/app_spacing.dart';
 import 'package:seaward/core/theme/app_text_styles.dart';
+import 'package:seaward/data/models/user_model.dart';
 import 'package:seaward/viewmodels/points_admin_viewmodel.dart';
 
 class AdminUsersScreen extends ConsumerStatefulWidget {
@@ -16,6 +20,7 @@ class AdminUsersScreen extends ConsumerStatefulWidget {
 
 class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
   final _searchController = TextEditingController();
+  bool _isSyncingFirebase = false;
 
   @override
   void dispose() {
@@ -30,6 +35,94 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
         );
   }
 
+  Future<void> _syncFirebaseUsers() async {
+    if (_isSyncingFirebase) return;
+    setState(() => _isSyncingFirebase = true);
+
+    List<UserModel> firestoreUsers = const [];
+    bool firestorePermissionDenied = false;
+
+    try {
+      firestoreUsers = await ref
+          .read(firestoreServiceProvider)
+          .getAllUsersStream()
+          .first
+          .timeout(const Duration(seconds: 6));
+    } catch (e) {
+      if (e.toString().toLowerCase().contains('permission')) {
+        firestorePermissionDenied = true;
+      }
+    }
+
+    try {
+      final result = await ref
+          .read(pointsAdminRepositoryProvider)
+          .syncUsersFromFirebase(firestoreUsers: firestoreUsers);
+
+      if (!mounted) return;
+      await ref.read(adminUsersNotifierProvider.notifier).loadUsers(page: 1);
+      if (!mounted) return;
+      ref.invalidate(adminStatsProvider);
+
+      if (result.totalProcessed > 0) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                'Sinkronisasi selesai! ${result.insertedCount} user baru ditambahkan, '
+                '${result.updatedCount} diperbarui (Total: ${result.totalUsersInMysql} user).',
+              ),
+              backgroundColor: AppColors.success,
+            ),
+          );
+      } else if (!result.hasServiceAccount && !kReleaseMode) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Konfigurasi Admin SDK Belum Lengkap'),
+            content: Text(
+              firestorePermissionDenied
+                  ? 'Akses baca koleksi Pengguna di Firestore terbatas dan Firebase Admin SDK pada server backend belum dikonfigurasi dengan Service Account.'
+                  : 'Belum ditemukan dokumen user baru dan Service Account pada backend belum aktif.',
+              style: AppTextStyles.bodySmall,
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Mengerti'),
+              ),
+            ],
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                'Semua akun Firebase sudah tersinkron (Total: ${result.totalUsersInMysql} user).',
+              ),
+            ),
+          );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Gagal menyinkronkan user: ${formatCleanError(e)}'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+    } finally {
+      if (mounted) {
+        setState(() => _isSyncingFirebase = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(adminUsersNotifierProvider);
@@ -42,6 +135,17 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
       appBar: AppBar(
         title: const Text('Kelola Pengguna & Poin'),
         actions: [
+          IconButton(
+            icon: _isSyncingFirebase
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.cloud_sync_rounded),
+            tooltip: 'Tarik & Sinkronkan User dari Firebase',
+            onPressed: _isSyncingFirebase ? null : _syncFirebaseUsers,
+          ),
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Muat Ulang',
@@ -217,6 +321,7 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                                             await context.push(
                                               '/admin/users/${u.mysqlId}',
                                             );
+                                            if (!mounted) return;
                                             notifier.loadUsers();
                                             ref.invalidate(adminStatsProvider);
                                           },
@@ -227,8 +332,12 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                                           : AppColors.error.withValues(alpha: 0.14),
                                       backgroundImage: (u.foto != null &&
                                               u.foto!.isNotEmpty)
-                                          ? NetworkImage(u.foto!)
+                                          ? CachedNetworkImageProvider(u.foto!)
                                           : null,
+                                      onBackgroundImageError:
+                                          (u.foto != null && u.foto!.isNotEmpty)
+                                              ? (_, __) {}
+                                              : null,
                                       child: (u.foto != null && u.foto!.isNotEmpty)
                                           ? null
                                           : Text(

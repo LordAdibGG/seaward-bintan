@@ -56,6 +56,7 @@ class AdminViewModel extends StateNotifier<AdminState> {
     String? correctedBiotaName,
     required bool br11PhotoConfirmed,
   }) async {
+    if (state.isLoading) return;
     state = state.copyWith(isLoading: true, errorMessage: null, isSuccess: false);
     try {
       await _reportRepository.verifyReport(
@@ -67,8 +68,10 @@ class AdminViewModel extends StateNotifier<AdminState> {
         correctedBiotaName: correctedBiotaName,
         br11PhotoConfirmed: br11PhotoConfirmed,
       );
+      if (!mounted) return;
       state = state.copyWith(isLoading: false, isSuccess: true);
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: e.toString().replaceFirst('Exception: ', ''),
@@ -81,16 +84,21 @@ class AdminViewModel extends StateNotifier<AdminState> {
     required String reportId,
     required String adminId,
     required String reason,
+    String? reporterUserId,
   }) async {
+    if (state.isLoading) return;
     state = state.copyWith(isLoading: true, errorMessage: null, isSuccess: false);
     try {
       await _reportRepository.rejectReport(
         reportId: reportId,
         adminId: adminId,
         reason: reason,
+        reporterUserId: reporterUserId,
       );
+      if (!mounted) return;
       state = state.copyWith(isLoading: false, isSuccess: true);
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: e.toString().replaceFirst('Exception: ', ''),
@@ -103,16 +111,21 @@ class AdminViewModel extends StateNotifier<AdminState> {
     required String reportId,
     required String adminId,
     required String reason,
+    String? reporterUserId,
   }) async {
+    if (state.isLoading) return;
     state = state.copyWith(isLoading: true, errorMessage: null, isSuccess: false);
     try {
       await _reportRepository.revokeReport(
         reportId: reportId,
         adminId: adminId,
         reason: reason,
+        reporterUserId: reporterUserId,
       );
+      if (!mounted) return;
       state = state.copyWith(isLoading: false, isSuccess: true);
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: e.toString().replaceFirst('Exception: ', ''),
@@ -122,12 +135,15 @@ class AdminViewModel extends StateNotifier<AdminState> {
 
   /// Admin upserts biota to catalog (FR-32, BR-08)
   Future<void> saveBiota(BiotaModel biota) async {
+    if (state.isLoading) return;
     state = state.copyWith(isLoading: true, errorMessage: null, isSuccess: false);
     try {
       await _firestoreService.adminUpsertBiota(biota);
       await _biotaRepository.syncKatalog();
+      if (!mounted) return;
       state = state.copyWith(isLoading: false, isSuccess: true);
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: e.toString().replaceFirst('Exception: ', ''),
@@ -137,12 +153,15 @@ class AdminViewModel extends StateNotifier<AdminState> {
 
   /// Admin soft-deletes biota from catalog (FR-32)
   Future<void> deleteBiota(String id) async {
-    state = state.copyWith(isLoading: true, errorMessage: null);
+    if (state.isLoading) return;
+    state = state.copyWith(isLoading: true, errorMessage: null, isSuccess: false);
     try {
       await _firestoreService.adminSoftDeleteBiota(id);
       await _biotaRepository.syncKatalog();
+      if (!mounted) return;
       state = state.copyWith(isLoading: false, isSuccess: true);
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: e.toString().replaceFirst('Exception: ', ''),
@@ -152,11 +171,14 @@ class AdminViewModel extends StateNotifier<AdminState> {
 
   /// Deactivates or activates a user account (FR-35)
   Future<void> setUserAccountStatus(String userId, String status) async {
-    state = state.copyWith(isLoading: true, errorMessage: null);
+    if (state.isLoading) return;
+    state = state.copyWith(isLoading: true, errorMessage: null, isSuccess: false);
     try {
       await _firestoreService.setAccountStatus(userId, status);
+      if (!mounted) return;
       state = state.copyWith(isLoading: false, isSuccess: true);
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: e.toString().replaceFirst('Exception: ', ''),
@@ -174,7 +196,7 @@ final adminViewModelProvider =
   );
 });
 
-final allUsersStreamProvider = StreamProvider<List<UserModel>>((ref) {
+final allUsersStreamProvider = StreamProvider.autoDispose<List<UserModel>>((ref) {
   final firestore = ref.watch(firestoreServiceProvider);
   return firestore.getAllUsersStream();
 });

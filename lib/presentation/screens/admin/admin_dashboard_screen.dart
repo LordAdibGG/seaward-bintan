@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,10 +10,11 @@ import 'package:seaward/core/theme/app_colors.dart';
 import 'package:seaward/core/theme/app_spacing.dart';
 import 'package:seaward/core/theme/app_text_styles.dart';
 import 'package:seaward/data/models/report_model.dart';
+import 'package:seaward/data/models/user_model.dart';
 import 'package:seaward/viewmodels/auth_viewmodel.dart';
 import 'package:seaward/viewmodels/points_admin_viewmodel.dart';
 
-final adminReportsSummaryProvider = StreamProvider<List<ReportModel>>((ref) {
+final adminReportsSummaryProvider = StreamProvider.autoDispose<List<ReportModel>>((ref) {
   final firestore = ref.watch(firestoreServiceProvider);
   return firestore.getAdminReportsStream();
 });
@@ -38,6 +40,62 @@ class AdminDashboardScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Dashboard Administrator'),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.cloud_sync_rounded),
+            tooltip: 'Sinkronkan User Firebase ke MySQL',
+            onPressed: () async {
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(
+                  const SnackBar(
+                    content: Text('Menyinkronkan akun pengguna dari Firebase...'),
+                    duration: Duration(seconds: 2),
+                  ),
+                );
+              try {
+                final fsUsers = await ref
+                    .read(firestoreServiceProvider)
+                    .getAllUsersStream()
+                    .first
+                    .timeout(const Duration(seconds: 6))
+                    .catchError((_) => const <UserModel>[]);
+                final result = await ref
+                    .read(pointsAdminRepositoryProvider)
+                    .syncUsersFromFirebase(
+                      firestoreUsers: fsUsers,
+                    );
+                if (!context.mounted) return;
+                ref.invalidate(adminStatsProvider);
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        result.totalProcessed > 0
+                            ? 'Sinkronisasi selesai: +${result.insertedCount} user baru (Total: ${result.totalUsersInMysql} user).'
+                            : (result.hasServiceAccount || kReleaseMode
+                                ? 'Semua user Firebase sudah tersinkron (Total: ${result.totalUsersInMysql}).'
+                                : 'Konfigurasi Firebase Admin SDK pada backend belum lengkap untuk penarikan seluruh akun lama.'),
+                      ),
+                      backgroundColor: result.totalProcessed > 0
+                          ? AppColors.success
+                          : AppColors.primaryDark,
+                    ),
+                  );
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text('Gagal sinkron user: ${formatCleanError(e)}'),
+                        backgroundColor: AppColors.error,
+                      ),
+                    );
+                }
+              }
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Segarkan Statistik',

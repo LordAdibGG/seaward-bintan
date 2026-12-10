@@ -4,7 +4,7 @@ class AppConstants {
 
   // App Info
   static const String appName = 'SeaWard';
-  static const String appVersion = '1.0.0-rc1';
+  static const String appVersion = '1.0.0';
   static const String appDescription =
       'Aplikasi Mobile Pelaporan dan Edukasi Biota Laut Langka di Pulau Bintan';
 

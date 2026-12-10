@@ -3,6 +3,10 @@ import 'package:seaward/core/errors/app_exception.dart';
 import 'package:seaward/core/providers/app_providers.dart';
 import 'package:seaward/data/models/user_model.dart';
 import 'package:seaward/data/repositories/auth_repository.dart';
+import 'package:seaward/viewmodels/admin_viewmodel.dart';
+import 'package:seaward/viewmodels/catalog_viewmodel.dart';
+import 'package:seaward/viewmodels/home_viewmodel.dart';
+import 'package:seaward/viewmodels/points_admin_viewmodel.dart';
 
 class AuthState {
   final bool isLoading;
@@ -40,8 +44,13 @@ class AuthState {
 
 class AuthViewModel extends StateNotifier<AuthState> {
   final IAuthRepository _authRepository;
+  final void Function()? _onLogoutCleanup;
 
-  AuthViewModel(this._authRepository) : super(const AuthState());
+  AuthViewModel(
+    this._authRepository, {
+    void Function()? onLogoutCleanup,
+  })  : _onLogoutCleanup = onLogoutCleanup,
+        super(const AuthState());
 
   String _extractErrorMessage(Object e) {
     if (e is AppException) {
@@ -57,6 +66,7 @@ class AuthViewModel extends StateNotifier<AuthState> {
     required String email,
     required String password,
   }) async {
+    if (state.isLoading || state.isGoogleLoading) return;
     state = state.copyWith(
       isLoading: true,
       errorMessage: null,
@@ -67,12 +77,14 @@ class AuthViewModel extends StateNotifier<AuthState> {
         email: email,
         password: password,
       );
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         userModel: user,
         isSuccess: true,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: _extractErrorMessage(e),
@@ -88,6 +100,7 @@ class AuthViewModel extends StateNotifier<AuthState> {
     String background = 'umum',
     required bool agreedToPrivacy,
   }) async {
+    if (state.isLoading || state.isGoogleLoading) return;
     state = state.copyWith(
       isLoading: true,
       errorMessage: null,
@@ -102,12 +115,14 @@ class AuthViewModel extends StateNotifier<AuthState> {
         background: background,
         agreedToPrivacyPolicy: agreedToPrivacy,
       );
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         userModel: user,
         isSuccess: true,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: _extractErrorMessage(e),
@@ -118,6 +133,7 @@ class AuthViewModel extends StateNotifier<AuthState> {
   Future<void> loginWithGoogle({
     String background = 'umum',
   }) async {
+    if (state.isLoading || state.isGoogleLoading) return;
     state = state.copyWith(
       isGoogleLoading: true,
       errorMessage: null,
@@ -127,18 +143,20 @@ class AuthViewModel extends StateNotifier<AuthState> {
       final user = await _authRepository.loginWithGoogle(
         background: background,
       );
+      if (!mounted) return;
       state = state.copyWith(
         isGoogleLoading: false,
         userModel: user,
         isSuccess: true,
       );
     } on AuthCancelledException {
-      // User sengaja menutup dialog pemilih akun Google -> hentikan loading dengan bersih
+      if (!mounted) return;
       state = state.copyWith(
         isGoogleLoading: false,
         errorMessage: null,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isGoogleLoading: false,
         errorMessage: _extractErrorMessage(e),
@@ -147,32 +165,52 @@ class AuthViewModel extends StateNotifier<AuthState> {
   }
 
   /// Menautkan akun Google dari halaman Profil (`linkWithCredential` + sync MySQL).
-  /// Mengembalikan `(UserModel?, String? error)` agar halaman Profil dapat menampilkan SnackBar yang presisi.
   Future<({UserModel? user, String? error, bool cancelled})> linkGoogleAccount() async {
-    state = state.copyWith(isGoogleLoading: true, errorMessage: null);
+    if (state.isGoogleLoading) {
+      return (user: null, error: null, cancelled: true);
+    }
+    state = state.copyWith(
+      isGoogleLoading: true,
+      errorMessage: null,
+      isSuccess: false,
+    );
     try {
       final updatedUser = await _authRepository.linkGoogleAccount();
+      if (!mounted) {
+        return (user: updatedUser, error: null, cancelled: false);
+      }
       state = state.copyWith(
         isGoogleLoading: false,
         userModel: updatedUser,
       );
       return (user: updatedUser, error: null, cancelled: false);
     } on AuthCancelledException {
-      state = state.copyWith(isGoogleLoading: false);
+      if (mounted) {
+        state = state.copyWith(isGoogleLoading: false);
+      }
       return (user: null, error: null, cancelled: true);
     } catch (e) {
       final msg = _extractErrorMessage(e);
-      state = state.copyWith(isGoogleLoading: false);
+      if (mounted) {
+        state = state.copyWith(isGoogleLoading: false);
+      }
       return (user: null, error: msg, cancelled: false);
     }
   }
 
   Future<void> resetPassword(String email) async {
-    state = state.copyWith(isLoading: true, errorMessage: null);
+    if (state.isLoading) return;
+    state = state.copyWith(
+      isLoading: true,
+      errorMessage: null,
+      isSuccess: false,
+    );
     try {
       await _authRepository.sendPasswordResetEmail(email);
+      if (!mounted) return;
       state = state.copyWith(isLoading: false, isSuccess: true);
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: _extractErrorMessage(e),
@@ -182,11 +220,24 @@ class AuthViewModel extends StateNotifier<AuthState> {
 
   Future<void> logout() async {
     await _authRepository.logout();
-    state = const AuthState();
+    _onLogoutCleanup?.call();
+    if (mounted) {
+      state = const AuthState();
+    }
   }
 }
 
 final authViewModelProvider =
     StateNotifierProvider<AuthViewModel, AuthState>((ref) {
-  return AuthViewModel(ref.watch(authRepositoryProvider));
+  return AuthViewModel(
+    ref.watch(authRepositoryProvider),
+    onLogoutCleanup: () {
+      ref.invalidate(currentUserProfileProvider);
+      ref.invalidate(homeViewModelProvider);
+      ref.invalidate(catalogViewModelProvider);
+      ref.invalidate(allUsersStreamProvider);
+      ref.invalidate(userPointSummaryProvider);
+      ref.invalidate(adminStatsProvider);
+    },
+  );
 });

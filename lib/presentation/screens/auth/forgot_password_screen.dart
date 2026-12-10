@@ -42,7 +42,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
           ),
         );
       }
-      if (next.isSuccess) {
+      if (next.isSuccess && prev?.isSuccess != true) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Tautan reset kata sandi telah dikirim ke email Anda.'),

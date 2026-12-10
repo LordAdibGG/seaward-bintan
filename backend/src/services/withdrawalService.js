@@ -1,6 +1,12 @@
 const { pool, withTransaction } = require('../config/db');
 const { getAppSettings } = require('./settingsService');
 const payoutService = require('./payoutService');
+const {
+  notifyWithdrawalCreated,
+  notifyWithdrawalApproved,
+  notifyWithdrawalPaid,
+  notifyWithdrawalRejected,
+} = require('./notificationPushService');
 const { maskAccountNumber } = require('../utils/masking');
 const ApiError = require('../utils/apiError');
 
@@ -51,9 +57,9 @@ async function createWithdrawalRequest({
   accountNumber,
   accountHolderName,
 }) {
-  return withTransaction(async (conn) => {
+  const txResult = await withTransaction(async (conn) => {
     const [userRows] = await conn.execute(
-      'SELECT id, points, status_akun FROM users WHERE id = ? FOR UPDATE',
+      'SELECT id, firebase_uid, points, status_akun FROM users WHERE id = ? FOR UPDATE',
       [userId]
     );
 
@@ -160,15 +166,26 @@ async function createWithdrawalRequest({
     return {
       withdrawal: formatWithdrawalRow(createdRows[0], { isAdminView: false }),
       remainingPoints: newBalance,
+      firebaseUid: user.firebase_uid,
     };
   });
+
+  await notifyWithdrawalCreated({
+    firebaseUid: txResult.firebaseUid,
+    withdrawal: txResult.withdrawal,
+  });
+
+  return {
+    withdrawal: txResult.withdrawal,
+    remainingPoints: txResult.remainingPoints,
+  };
 }
 
 /**
  * Admin menyetujui penarikan ('pending' -> 'approved').
  */
 async function approveWithdrawal({ withdrawalId, adminId }) {
-  return withTransaction(async (conn) => {
+  const txResult = await withTransaction(async (conn) => {
     const [rows] = await conn.execute(
       'SELECT * FROM withdrawals WHERE id = ? FOR UPDATE',
       [withdrawalId]
@@ -201,7 +218,7 @@ async function approveWithdrawal({ withdrawalId, adminId }) {
     );
 
     const [updatedRows] = await conn.execute(
-      `SELECT w.*, u.nama AS user_nama, u.email AS user_email, a.nama AS admin_nama
+      `SELECT w.*, u.nama AS user_nama, u.email AS user_email, u.firebase_uid AS user_firebase_uid, a.nama AS admin_nama
        FROM withdrawals w
        JOIN users u ON w.user_id = u.id
        LEFT JOIN users a ON w.processed_by_admin_id = a.id
@@ -209,8 +226,18 @@ async function approveWithdrawal({ withdrawalId, adminId }) {
       [withdrawalId]
     );
 
-    return formatWithdrawalRow(updatedRows[0], { isAdminView: true });
+    return {
+      withdrawal: formatWithdrawalRow(updatedRows[0], { isAdminView: true }),
+      firebaseUid: updatedRows[0].user_firebase_uid,
+    };
   });
+
+  await notifyWithdrawalApproved({
+    firebaseUid: txResult.firebaseUid,
+    withdrawal: txResult.withdrawal,
+  });
+
+  return txResult.withdrawal;
 }
 
 /**
@@ -228,7 +255,7 @@ async function rejectWithdrawal({ withdrawalId, adminId, reason }) {
     );
   }
 
-  return withTransaction(async (conn) => {
+  const txResult = await withTransaction(async (conn) => {
     const [wdRows] = await conn.execute(
       'SELECT * FROM withdrawals WHERE id = ? FOR UPDATE',
       [withdrawalId]
@@ -295,7 +322,7 @@ async function rejectWithdrawal({ withdrawalId, adminId, reason }) {
     );
 
     const [updatedRows] = await conn.execute(
-      `SELECT w.*, u.nama AS user_nama, u.email AS user_email, a.nama AS admin_nama
+      `SELECT w.*, u.nama AS user_nama, u.email AS user_email, u.firebase_uid AS user_firebase_uid, a.nama AS admin_nama
        FROM withdrawals w
        JOIN users u ON w.user_id = u.id
        LEFT JOIN users a ON w.processed_by_admin_id = a.id
@@ -303,23 +330,67 @@ async function rejectWithdrawal({ withdrawalId, adminId, reason }) {
       [withdrawalId]
     );
 
-    return formatWithdrawalRow(updatedRows[0], { isAdminView: true });
+    return {
+      withdrawal: formatWithdrawalRow(updatedRows[0], { isAdminView: true }),
+      firebaseUid: updatedRows[0].user_firebase_uid,
+    };
   });
+
+  await notifyWithdrawalRejected({
+    firebaseUid: txResult.firebaseUid,
+    withdrawal: txResult.withdrawal,
+  });
+
+  return txResult.withdrawal;
 }
 
 /**
  * Admin menandai penarikan sudah dibayar ('approved' -> 'paid')
- * melalui PayoutService (MVP: input nomor referensi transfer manual,
- * atau otomatis melalui gateway bila dikonfigurasi).
+ * melalui PayoutService (SANDBOX / MANUAL / XENDIT / MIDTRANS_IRIS / FLIP).
+ *
+ * Panggilan HTTP gateway eksternal dijalankan DI LUAR transaksi lock MySQL
+ * agar tidak mengunci pool database apabila gateway lambat / timeout.
  */
 async function markWithdrawalPaid({ withdrawalId, adminId, paymentReference }) {
-  return withTransaction(async (conn) => {
-    const [wdRows] = await conn.execute(
+  // Tahap 1: Validasi status saat ini secara cepat tanpa menahan lock selama HTTP call
+  const [wdRows] = await pool.execute(
+    'SELECT * FROM withdrawals WHERE id = ? LIMIT 1',
+    [withdrawalId]
+  );
+
+  if (wdRows.length === 0) {
+    throw new ApiError(
+      404,
+      'Data pengajuan penarikan tidak ditemukan.',
+      'WITHDRAWAL_NOT_FOUND'
+    );
+  }
+
+  const wdSnapshot = wdRows[0];
+  if (wdSnapshot.status !== 'approved') {
+    throw new ApiError(
+      400,
+      wdSnapshot.status === 'pending'
+        ? 'Setujui (Approve) pengajuan ini terlebih dahulu sebelum menandai Sudah Dibayar.'
+        : `Pengajuan berstatus "${wdSnapshot.status}" tidak dapat ditandai Sudah Dibayar.`,
+      'MUST_BE_APPROVED_FIRST'
+    );
+  }
+
+  // Tahap 2: Eksekusi payout di luar lock database (dengan idempotency-key per withdrawalId)
+  const payoutResult = await payoutService.executePayout({
+    withdrawal: wdSnapshot,
+    manualReference: paymentReference,
+  });
+
+  // Tahap 3: Kunci baris & finalisasi status 'paid' secara atomik di MySQL
+  const txResult = await withTransaction(async (conn) => {
+    const [lockedRows] = await conn.execute(
       'SELECT * FROM withdrawals WHERE id = ? FOR UPDATE',
       [withdrawalId]
     );
 
-    if (wdRows.length === 0) {
+    if (lockedRows.length === 0) {
       throw new ApiError(
         404,
         'Data pengajuan penarikan tidak ditemukan.',
@@ -327,21 +398,13 @@ async function markWithdrawalPaid({ withdrawalId, adminId, paymentReference }) {
       );
     }
 
-    const wd = wdRows[0];
-    if (wd.status !== 'approved') {
+    if (lockedRows[0].status !== 'approved') {
       throw new ApiError(
-        400,
-        wd.status === 'pending'
-          ? 'Setujui (Approve) pengajuan ini terlebih dahulu sebelum menandai Sudah Dibayar.'
-          : `Pengajuan berstatus "${wd.status}" tidak dapat ditandai Sudah Dibayar.`,
-        'MUST_BE_APPROVED_FIRST'
+        409,
+        `Status penarikan berubah menjadi "${lockedRows[0].status}" sebelum finalisasi pembayaran.`,
+        'CONCURRENT_STATUS_CONFLICT'
       );
     }
-
-    const payoutResult = await payoutService.executePayout({
-      withdrawal: wd,
-      manualReference: paymentReference,
-    });
 
     await conn.execute(
       `UPDATE withdrawals
@@ -361,7 +424,7 @@ async function markWithdrawalPaid({ withdrawalId, adminId, paymentReference }) {
     );
 
     const [updatedRows] = await conn.execute(
-      `SELECT w.*, u.nama AS user_nama, u.email AS user_email, a.nama AS admin_nama
+      `SELECT w.*, u.nama AS user_nama, u.email AS user_email, u.firebase_uid AS user_firebase_uid, a.nama AS admin_nama
        FROM withdrawals w
        JOIN users u ON w.user_id = u.id
        LEFT JOIN users a ON w.processed_by_admin_id = a.id
@@ -369,8 +432,18 @@ async function markWithdrawalPaid({ withdrawalId, adminId, paymentReference }) {
       [withdrawalId]
     );
 
-    return formatWithdrawalRow(updatedRows[0], { isAdminView: true });
+    return {
+      withdrawal: formatWithdrawalRow(updatedRows[0], { isAdminView: true }),
+      firebaseUid: updatedRows[0].user_firebase_uid,
+    };
   });
+
+  await notifyWithdrawalPaid({
+    firebaseUid: txResult.firebaseUid,
+    withdrawal: txResult.withdrawal,
+  });
+
+  return txResult.withdrawal;
 }
 
 async function listUserWithdrawals({ userId, status, page = 1, limit = 20 }) {

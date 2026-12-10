@@ -50,6 +50,7 @@ abstract class IAuthService {
     required String background,
   });
   Future<void> deleteAccount({required String password});
+  Future<void> anonymizeAccountOnBackend();
 }
 
 class AuthService implements IAuthService {
@@ -184,6 +185,7 @@ class AuthService implements IAuthService {
       );
     }
 
+    User? createdUser;
     try {
       final credential = await _auth.createUserWithEmailAndPassword(
         email: email.trim(),
@@ -194,6 +196,7 @@ class AuthService implements IAuthService {
       if (user == null) {
         throw const AuthException('Gagal membuat akun autentikasi.');
       }
+      createdUser = user;
 
       await user.updateDisplayName(name.trim());
 
@@ -215,15 +218,36 @@ class AuthService implements IAuthService {
     } on FirebaseAuthException catch (e) {
       throw _handleFirebaseAuthException(e);
     } on AppException {
+      if (createdUser != null) {
+        try {
+          await _firestore
+              .collection(AppConstants.usersCollection)
+              .doc(createdUser.uid)
+              .delete();
+        } catch (_) {}
+        try {
+          await createdUser.delete();
+        } catch (_) {}
+      }
       await _safeSignOutAll();
       rethrow;
     } on SocketException {
+      if (createdUser != null) {
+        try {
+          await createdUser.delete();
+        } catch (_) {}
+      }
       await _safeSignOutAll();
       throw const AuthException(
         'Tidak ada koneksi internet atau server API tidak terjangkau.',
         code: 'network-error',
       );
     } catch (e) {
+      if (createdUser != null) {
+        try {
+          await createdUser.delete();
+        } catch (_) {}
+      }
       await _safeSignOutAll();
       throw AuthException('Gagal melakukan pendaftaran: $e');
     }
@@ -502,9 +526,22 @@ class AuthService implements IAuthService {
         return await syncUserToMysql(nama: user.displayName);
       }
       if (e.code == 'API_UNREACHABLE') {
-        // Fallback aman dari sesi Firebase aktif agar seluruh layar utama tetap berjalan mulus
-        // meskipun sedang offline atau port 3000 belum di-forward / diizinkan Firewall.
+        // Fallback aman: baca dokumen Firestore terlebih dahulu agar status_akun & peran tetap akurat saat offline
         final providers = currentLinkedProviders;
+        try {
+          final fsDoc = await _firestore
+              .collection(AppConstants.usersCollection)
+              .doc(user.uid)
+              .get();
+          if (fsDoc.exists) {
+            final fsUser = UserModel.fromFirestore(fsDoc);
+            return fsUser.copyWith(
+              authProviders:
+                  providers.isEmpty ? const ['password'] : providers,
+            );
+          }
+        } catch (_) {}
+
         return UserModel(
           id: user.uid,
           mysqlId: null,
@@ -596,6 +633,17 @@ class AuthService implements IAuthService {
       } on FirebaseAuthException catch (e) {
         throw _handleFirebaseAuthException(e);
       }
+    }
+  }
+
+  @override
+  Future<void> anonymizeAccountOnBackend() async {
+    try {
+      await _apiClient.delete('/profile');
+    } on ApiException catch (e) {
+      // Jika baris user belum pernah ada di MySQL, lanjutkan penghapusan Firebase
+      if (e.code == 'USER_NOT_SYNCED') return;
+      rethrow;
     }
   }
 

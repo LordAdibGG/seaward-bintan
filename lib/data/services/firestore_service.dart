@@ -114,6 +114,8 @@ class FirestoreService implements IFirestoreService {
     final lastSyncDate = DateTime.fromMillisecondsSinceEpoch(lastSyncMillis);
     final snapshot = await _firestore
         .collection(AppConstants.biotaCollection)
+        .where('status_publikasi', isEqualTo: 'terbit')
+        .where('dihapus', isEqualTo: false)
         .where('waktu_diubah', isGreaterThan: Timestamp.fromDate(lastSyncDate))
         .get();
 
@@ -250,6 +252,7 @@ class FirestoreService implements IFirestoreService {
     return _firestore
         .collection(AppConstants.publicReportsCollection)
         .orderBy('waktu_pengamatan', descending: true)
+        .limit(40)
         .snapshots()
         .map((snapshot) => snapshot.docs
             .map((doc) => PublicReportModel.fromFirestore(doc))
@@ -709,71 +712,69 @@ class FirestoreService implements IFirestoreService {
 
   @override
   Future<void> anonymizeAndCleanUserData(String userId) async {
-    // 1. Anonymize verified reports: set id_pengguna = null (BR-14)
-    final verifiedReports = await _firestore
-        .collection(AppConstants.reportsCollection)
-        .where('id_pengguna', isEqualTo: userId)
-        .where('status_verifikasi', isEqualTo: AppConstants.statusVerified)
-        .get();
+    final ops = <void Function(WriteBatch)>[];
 
-    final batch = _firestore.batch();
-    for (final doc in verifiedReports.docs) {
-      batch.update(doc.reference, {'id_pengguna': null});
-    }
-
-    // 2. Delete unverified/rejected reports
-    final otherReports = await _firestore
+    // 1. Anonymize verified reports & delete unverified/rejected reports (BR-14)
+    final allUserReports = await _firestore
         .collection(AppConstants.reportsCollection)
         .where('id_pengguna', isEqualTo: userId)
         .get();
 
-    for (final doc in otherReports.docs) {
-      if (doc.data()['status_verifikasi'] != AppConstants.statusVerified) {
+    for (final doc in allUserReports.docs) {
+      if (doc.data()['status_verifikasi'] == AppConstants.statusVerified) {
+        ops.add((b) => b.update(doc.reference, {'id_pengguna': null}));
+      } else {
         final reportId = doc.id;
-        batch.delete(doc.reference);
-        batch.delete(_firestore.collection(AppConstants.exactLocationsCollection).doc(reportId));
+        ops.add((b) => b.delete(doc.reference));
+        ops.add((b) => b.delete(
+              _firestore
+                  .collection(AppConstants.exactLocationsCollection)
+                  .doc(reportId),
+            ));
 
         final photos = await _firestore
             .collection(AppConstants.reportPhotosCollection)
             .where('id_laporan', isEqualTo: reportId)
             .get();
         for (final p in photos.docs) {
-          batch.delete(p.reference);
+          ops.add((b) => b.delete(p.reference));
         }
       }
     }
 
-    // 3. Delete user favorites
-    final favs = await _firestore
-        .collection(AppConstants.favoritesCollection)
-        .where('id_pengguna', isEqualTo: userId)
-        .get();
-    for (final f in favs.docs) {
-      batch.delete(f.reference);
+    // 2. Delete favorites, quiz history, quiz progress, quiz badges, & notifications
+    final collectionsToPurge = <String>[
+      AppConstants.favoritesCollection,
+      AppConstants.quizHistoryCollection,
+      AppConstants.quizProgressCollection,
+      AppConstants.quizBadgesCollection,
+      AppConstants.notificationsCollection,
+    ];
+
+    for (final col in collectionsToPurge) {
+      final snap = await _firestore
+          .collection(col)
+          .where('id_pengguna', isEqualTo: userId)
+          .get();
+      for (final d in snap.docs) {
+        ops.add((b) => b.delete(d.reference));
+      }
     }
 
-    // 4. Delete user quiz results
-    final quizResults = await _firestore
-        .collection(AppConstants.quizHistoryCollection)
-        .where('id_pengguna', isEqualTo: userId)
-        .get();
-    for (final q in quizResults.docs) {
-      batch.delete(q.reference);
+    // 3. Delete User document (terakhir agar aturan isUser/isAccountActive tetap lolos pada chunk sebelumnya)
+    ops.add((b) => b.delete(
+          _firestore.collection(AppConstants.usersCollection).doc(userId),
+        ));
+
+    // Commit secara bertahap (maks 450 op/batch) agar aman dari batas 500 operasi Firestore
+    const int chunkSize = 450;
+    for (int i = 0; i < ops.length; i += chunkSize) {
+      final batch = _firestore.batch();
+      final end = (i + chunkSize < ops.length) ? i + chunkSize : ops.length;
+      for (int j = i; j < end; j++) {
+        ops[j](batch);
+      }
+      await batch.commit();
     }
-
-    // 5. Delete notifications
-    final notifs = await _firestore
-        .collection(AppConstants.notificationsCollection)
-        .where('id_pengguna', isEqualTo: userId)
-        .get();
-    for (final n in notifs.docs) {
-      batch.delete(n.reference);
-    }
-
-    // 6. Delete User document
-    batch.delete(_firestore.collection(AppConstants.usersCollection).doc(userId));
-
-    // Note: KuotaHarian is NOT deleted by client (FR-39) to prevent quota resets
-    await batch.commit();
   }
 }

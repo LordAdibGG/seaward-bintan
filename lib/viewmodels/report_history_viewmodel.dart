@@ -75,7 +75,9 @@ class ReportHistoryViewModel extends StateNotifier<ReportHistoryState> {
       // 1. Load SQLite drafts
       final drafts = await _localDb.getAllDrafts();
       final draftItems = drafts.map((d) {
-        final status = d.isExpired ? 'kedaluwarsa' : 'draf';
+        final status = d.isExpired
+            ? 'kedaluwarsa'
+            : (d.status == 'gagal' ? 'gagal' : 'draf');
         return ReportHistoryItem(
           id: d.id,
           namaBiota: d.namaLokalBiota ?? 'Biota Laut (Draf)',
@@ -84,16 +86,19 @@ class ReportHistoryViewModel extends StateNotifier<ReportHistoryState> {
           status: status,
           areaPerkiraan: d.areaPerkiraan,
           waktuPengamatan: d.waktuPengamatan,
+          alasanPenolakan: d.errorMessage,
           isDraft: true,
           photoPathsOrUrls: d.photos.map((p) => p.localPath).toList(),
         );
       }).toList();
 
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         items: draftItems,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: e.toString(),
@@ -101,7 +106,7 @@ class ReportHistoryViewModel extends StateNotifier<ReportHistoryState> {
     }
   }
 
-  Future<void> deleteReport({
+  Future<bool> deleteReport({
     required String reportId,
     required String userId,
     required String status,
@@ -115,11 +120,17 @@ class ReportHistoryViewModel extends StateNotifier<ReportHistoryState> {
         isDraft: isDraft,
       );
 
-      // Refresh local list
+      if (!mounted) return true;
       final updated = state.items.where((item) => item.id != reportId).toList();
-      state = state.copyWith(items: updated);
+      state = state.copyWith(items: updated, errorMessage: null);
+      return true;
     } catch (e) {
-      state = state.copyWith(errorMessage: e.toString().replaceFirst('Exception: ', ''));
+      if (mounted) {
+        state = state.copyWith(
+          errorMessage: e.toString().replaceFirst('Exception: ', ''),
+        );
+      }
+      return false;
     }
   }
 }

@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 import 'package:seaward/core/constants/app_constants.dart';
 import 'package:seaward/core/errors/app_exception.dart';
@@ -7,13 +9,14 @@ import 'package:seaward/core/utils/bbox_validator.dart';
 import 'package:seaward/core/utils/grid_calculator.dart';
 import 'package:seaward/core/utils/validators.dart';
 import 'package:seaward/data/models/draft_report_model.dart';
+import 'package:seaward/data/models/notification_model.dart';
 import 'package:seaward/data/models/report_model.dart';
 import 'package:seaward/data/services/cloudinary_service.dart';
 import 'package:seaward/data/services/connectivity_service.dart';
 import 'package:seaward/data/services/firestore_service.dart';
 
 abstract class IReportRepository {
-  Future<void> submitReport({
+  Future<({String reportId, bool savedAsDraft})> submitReport({
     required String userId,
     String? idBiota,
     String? namaLokalBiota,
@@ -47,12 +50,14 @@ abstract class IReportRepository {
     required String reportId,
     required String adminId,
     required String reason,
+    String? reporterUserId,
   });
 
   Future<void> revokeReport({
     required String reportId,
     required String adminId,
     required String reason,
+    String? reporterUserId,
   });
 
   Future<void> deleteReport({
@@ -81,8 +86,34 @@ class ReportRepository implements IReportRepository {
         _localDb = localDb ?? LocalDatabaseService.instance,
         _connectivityService = connectivityService ?? ConnectivityService();
 
+  /// Menyalin foto draf dari folder cache sementara ke direktori dokumen aplikasi
+  /// agar tidak terhapus oleh sistem operasi sebelum sinkronisasi offline selesai.
+  Future<List<String>> _persistDraftPhotoFiles(
+    String reportId,
+    List<File> photoFiles,
+  ) async {
+    try {
+      final docDir = await getApplicationDocumentsDirectory();
+      final draftDir = Directory(p.join(docDir.path, 'seaward_draft_photos'));
+      if (!draftDir.existsSync()) {
+        await draftDir.create(recursive: true);
+      }
+      final savedPaths = <String>[];
+      for (int i = 0; i < photoFiles.length; i++) {
+        final src = photoFiles[i];
+        final ext = p.extension(src.path).isNotEmpty ? p.extension(src.path) : '.jpg';
+        final destPath = p.join(draftDir.path, '${reportId}_$i$ext');
+        await src.copy(destPath);
+        savedPaths.add(destPath);
+      }
+      return savedPaths;
+    } catch (_) {
+      return photoFiles.map((f) => f.path).toList();
+    }
+  }
+
   @override
-  Future<void> submitReport({
+  Future<({String reportId, bool savedAsDraft})> submitReport({
     required String userId,
     String? idBiota,
     String? namaLokalBiota,
@@ -130,9 +161,9 @@ class ReportRepository implements IReportRepository {
         status: 'draf',
       );
 
-      final photoPaths = photoFiles.map((f) => f.path).toList();
+      final photoPaths = await _persistDraftPhotoFiles(reportId, photoFiles);
       await _localDb.saveDraft(draft, photoPaths);
-      return;
+      return (reportId: reportId, savedAsDraft: true);
     }
 
     // 3. Online Mode: Upload photos & submit atomic batch (NFR-18)
@@ -145,8 +176,8 @@ class ReportRepository implements IReportRepository {
         final file = photoFiles[i];
         final uploadRes = await _cloudinaryService.uploadPhoto(
           imageFile: file,
-          onProgress: (p) {
-            final overall = (i + p) / totalPhotos;
+          onProgress: (pVal) {
+            final overall = (i + pVal) / totalPhotos;
             onUploadProgress?.call(overall);
           },
         );
@@ -157,7 +188,7 @@ class ReportRepository implements IReportRepository {
 
         reportPhotos.add(
           ReportPhotoModel(
-            id: const Uuid().v4(),
+            id: '${reportId}_photo_$i',
             idLaporan: reportId,
             urlFoto: uploadRes.secureUrl,
             idBerkas: uploadRes.publicId,
@@ -194,6 +225,8 @@ class ReportRepository implements IReportRepository {
         exactLocation: exactLoc,
         photos: reportPhotos,
       );
+
+      return (reportId: reportId, savedAsDraft: false);
     } catch (e) {
       // Cleanup uploaded files via delete token if batch failed (NFR-20)
       for (final token in uploadedTokens) {
@@ -202,7 +235,7 @@ class ReportRepository implements IReportRepository {
         } catch (_) {}
       }
 
-      // If online failed unexpectedly, fallback save to draft
+      // If online failed unexpectedly (jaringan/server), fallback save to draft
       if (e is! DailyQuotaExceededException && e is! ValidationException) {
         final draft = DraftReportModel(
           id: reportId,
@@ -219,7 +252,8 @@ class ReportRepository implements IReportRepository {
           errorMessage: e.toString(),
         );
         try {
-          await _localDb.saveDraft(draft, photoFiles.map((f) => f.path).toList());
+          final photoPaths = await _persistDraftPhotoFiles(reportId, photoFiles);
+          await _localDb.saveDraft(draft, photoPaths);
         } catch (_) {}
       }
 
@@ -289,6 +323,26 @@ class ReportRepository implements IReportRepository {
       publicReport: publicReport,
       correctedBiotaId: correctedBiotaId,
     );
+
+    // Kirim notifikasi status verifikasi ke pelapor (FR-17)
+    final reporterUid = originalReport.idPengguna;
+    if (reporterUid != null && reporterUid.trim().isNotEmpty) {
+      try {
+        await _firestoreService.createNotification(
+          NotificationModel(
+            id: const Uuid().v4(),
+            idPengguna: reporterUid,
+            judul: 'Laporan Biota Terverifikasi!',
+            pesan:
+                'Laporan temuan ${correctedBiotaName ?? 'biota laut'} Anda telah diverifikasi oleh Admin dan dipublikasikan.',
+            idLaporan: reportId,
+            tipe: 'status_laporan',
+            dibaca: false,
+            waktu: DateTime.now(),
+          ),
+        );
+      } catch (_) {}
+    }
   }
 
   @override
@@ -296,12 +350,30 @@ class ReportRepository implements IReportRepository {
     required String reportId,
     required String adminId,
     required String reason,
+    String? reporterUserId,
   }) async {
     await _firestoreService.rejectReport(
       reportId: reportId,
       adminId: adminId,
       rejectionReason: reason,
     );
+
+    if (reporterUserId != null && reporterUserId.trim().isNotEmpty) {
+      try {
+        await _firestoreService.createNotification(
+          NotificationModel(
+            id: const Uuid().v4(),
+            idPengguna: reporterUserId,
+            judul: 'Laporan Biota Ditolak',
+            pesan: 'Laporan Anda belum dapat diverifikasi. Alasan: $reason',
+            idLaporan: reportId,
+            tipe: 'status_laporan',
+            dibaca: false,
+            waktu: DateTime.now(),
+          ),
+        );
+      } catch (_) {}
+    }
   }
 
   @override
@@ -309,12 +381,30 @@ class ReportRepository implements IReportRepository {
     required String reportId,
     required String adminId,
     required String reason,
+    String? reporterUserId,
   }) async {
     await _firestoreService.revokeReportAtomic(
       reportId: reportId,
       adminId: adminId,
       revocationReason: reason,
     );
+
+    if (reporterUserId != null && reporterUserId.trim().isNotEmpty) {
+      try {
+        await _firestoreService.createNotification(
+          NotificationModel(
+            id: const Uuid().v4(),
+            idPengguna: reporterUserId,
+            judul: 'Verifikasi Laporan Dicabut',
+            pesan: 'Status verifikasi laporan Anda dicabut oleh Admin. Alasan: $reason',
+            idLaporan: reportId,
+            tipe: 'status_laporan',
+            dibaca: false,
+            waktu: DateTime.now(),
+          ),
+        );
+      } catch (_) {}
+    }
   }
 
   @override

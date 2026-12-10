@@ -24,6 +24,35 @@ class AdminUserDetailResult {
   });
 }
 
+class AdminSyncUsersResult {
+  final String source;
+  final bool hasServiceAccount;
+  final int totalProcessed;
+  final int insertedCount;
+  final int updatedCount;
+  final int totalUsersInMysql;
+
+  const AdminSyncUsersResult({
+    required this.source,
+    required this.hasServiceAccount,
+    required this.totalProcessed,
+    required this.insertedCount,
+    required this.updatedCount,
+    required this.totalUsersInMysql,
+  });
+
+  factory AdminSyncUsersResult.fromJson(Map<String, dynamic> json) {
+    return AdminSyncUsersResult(
+      source: (json['source'] ?? 'none').toString(),
+      hasServiceAccount: json['hasServiceAccount'] == true,
+      totalProcessed: (json['totalProcessed'] as num?)?.toInt() ?? 0,
+      insertedCount: (json['insertedCount'] as num?)?.toInt() ?? 0,
+      updatedCount: (json['updatedCount'] as num?)?.toInt() ?? 0,
+      totalUsersInMysql: (json['totalUsersInMysql'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 class PointsAdminRepository {
   final ApiClientService _apiClient;
 
@@ -60,7 +89,8 @@ class PointsAdminRepository {
     );
   }
 
-  Future<int?> claimActivityPoints({
+  Future<({int? balanceAfter, int amountAdded, bool alreadyClaimed})>
+      claimActivityPointsDetailed({
     required String type,
     required int amount,
     required String reason,
@@ -76,7 +106,26 @@ class PointsAdminRepository {
       },
     );
     final data = res['data'] as Map<String, dynamic>?;
-    return (data?['balanceAfter'] as num?)?.toInt();
+    return (
+      balanceAfter: (data?['balanceAfter'] as num?)?.toInt(),
+      amountAdded: (data?['amountAdded'] as num?)?.toInt() ?? 0,
+      alreadyClaimed: data?['alreadyClaimed'] == true,
+    );
+  }
+
+  Future<int?> claimActivityPoints({
+    required String type,
+    required int amount,
+    required String reason,
+    required String referenceId,
+  }) async {
+    final result = await claimActivityPointsDetailed(
+      type: type,
+      amount: amount,
+      reason: reason,
+      referenceId: referenceId,
+    );
+    return result.balanceAfter;
   }
 
   Future<({WithdrawalModel withdrawal, int remainingPoints})> createWithdrawal({
@@ -222,6 +271,39 @@ class PointsAdminRepository {
     await _apiClient.put(
       '/admin/users/$mysqlUserId/status',
       body: {'statusAkun': statusAkun},
+    );
+  }
+
+  /// Menarik & menyinkronkan user lama dari Firebase Authentication (jika
+  /// `backend/serviceAccountKey.json` ada) dan/atau koleksi Firestore `Pengguna`
+  /// ke tabel `users` MySQL dalam satu kali klik.
+  Future<AdminSyncUsersResult> syncUsersFromFirebase({
+    List<UserModel> firestoreUsers = const [],
+  }) async {
+    final payloadUsers = firestoreUsers
+        .where((u) => u.id.trim().isNotEmpty && u.email.trim().isNotEmpty)
+        .map(
+          (u) => <String, dynamic>{
+            'firebaseUid': u.id.trim(),
+            'email': u.email.trim(),
+            'nama': u.nama.trim(),
+            'foto': u.foto,
+            'nomorTelepon': u.nomorTelepon,
+            'latarBelakang': u.latarBelakang,
+            'authProviders': u.authProviders,
+            'statusAkun': u.statusAkun,
+            'role': u.isAdmin ? 'admin' : 'user',
+          },
+        )
+        .toList();
+
+    final res = await _apiClient.post(
+      '/admin/users/sync-firebase',
+      body: {'users': payloadUsers},
+    );
+
+    return AdminSyncUsersResult.fromJson(
+      (res['data'] as Map<String, dynamic>?) ?? <String, dynamic>{},
     );
   }
 

@@ -106,27 +106,8 @@ async function claimActivityPoints({
   }
 
   return withTransaction(async (conn) => {
-    const [existing] = await conn.execute(
-      `SELECT id, balance_after
-       FROM point_transactions
-       WHERE user_id = ? AND type = ? AND reference_id = ?
-       LIMIT 1`,
-      [userId, type, cleanRef]
-    );
-
-    if (existing.length > 0) {
-      const [uRows] = await conn.execute(
-        'SELECT points FROM users WHERE id = ? LIMIT 1',
-        [userId]
-      );
-      return {
-        alreadyClaimed: true,
-        transactionId: existing[0].id,
-        amountAdded: 0,
-        balanceAfter: uRows[0] ? Number(uRows[0].points) : Number(existing[0].balance_after),
-      };
-    }
-
+    // Lock baris user TERLEBIH DAHULU sebelum cek idempotensi agar request paralel
+    // tidak pernah menabrak UNIQUE KEY (ER_DUP_ENTRY).
     const [userRows] = await conn.execute(
       'SELECT id, points FROM users WHERE id = ? FOR UPDATE',
       [userId]
@@ -137,6 +118,24 @@ async function claimActivityPoints({
     }
 
     const currentPoints = Number(userRows[0].points);
+
+    const [existing] = await conn.execute(
+      `SELECT id, balance_after
+       FROM point_transactions
+       WHERE user_id = ? AND type = ? AND reference_id = ?
+       LIMIT 1`,
+      [userId, type, cleanRef]
+    );
+
+    if (existing.length > 0) {
+      return {
+        alreadyClaimed: true,
+        transactionId: existing[0].id,
+        amountAdded: 0,
+        balanceAfter: currentPoints,
+      };
+    }
+
     const newBalance = currentPoints + amount;
 
     await conn.execute('UPDATE users SET points = ? WHERE id = ?', [

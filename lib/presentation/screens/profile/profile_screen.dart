@@ -1,3 +1,5 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,13 +13,26 @@ import 'package:seaward/core/utils/validators.dart';
 import 'package:seaward/data/models/user_model.dart';
 import 'package:seaward/presentation/widgets/google_auth_button.dart';
 import 'package:seaward/viewmodels/auth_viewmodel.dart';
+import 'package:seaward/viewmodels/points_admin_viewmodel.dart';
 import 'package:seaward/viewmodels/profile_viewmodel.dart';
 import 'package:seaward/viewmodels/report_history_viewmodel.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
 
-  void _showEditProfileDialog(BuildContext context, WidgetRef ref, UserModel user) {
+  Future<void> _openRedeemPoints(BuildContext context, WidgetRef ref) async {
+    if (GoRouter.of(context).state.matchedLocation == '/redeem-points') return;
+    await context.push('/redeem-points');
+    if (!context.mounted) return;
+    ref.invalidate(currentUserProfileProvider);
+    ref.invalidate(userPointSummaryProvider);
+  }
+
+  Future<void> _showEditProfileDialog(
+    BuildContext context,
+    WidgetRef ref,
+    UserModel user,
+  ) async {
     final nameController = TextEditingController(text: user.nama);
     final phoneController = TextEditingController(text: user.nomorTelepon ?? '');
     String background = AppConstants.userBackgrounds.containsKey(user.latarBelakang)
@@ -25,138 +40,186 @@ class ProfileScreen extends ConsumerWidget {
         : 'umum';
     final formKey = GlobalKey<FormState>();
 
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          title: const Text('Ubah Profil'),
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (dialogCtx, setState) => AlertDialog(
+            title: const Text('Ubah Profil'),
+            content: Form(
+              key: formKey,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
+                      controller: nameController,
+                      decoration: const InputDecoration(labelText: 'Nama Lengkap'),
+                      validator: Validators.validateName,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: phoneController,
+                      decoration: const InputDecoration(labelText: 'Nomor Telepon'),
+                      validator: Validators.validatePhone,
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: background,
+                      decoration: const InputDecoration(labelText: 'Latar Belakang'),
+                      items: AppConstants.userBackgrounds.entries
+                          .map((e) => DropdownMenuItem(
+                                value: e.key,
+                                child: Text(e.value, overflow: TextOverflow.ellipsis),
+                              ))
+                          .toList(),
+                      onChanged: (val) {
+                        if (val != null) setState(() => background = val);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Batal'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  if (formKey.currentState!.validate()) {
+                    Navigator.pop(ctx, true);
+                  }
+                },
+                child: const Text('Simpan'),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      if (confirmed != true || !context.mounted) return;
+      final newName = nameController.text.trim();
+      final newPhone = phoneController.text.trim();
+
+      await ref.read(profileViewModelProvider.notifier).updateProfile(
+            name: newName,
+            phone: newPhone.isNotEmpty ? newPhone : null,
+            background: background,
+          );
+      if (!context.mounted) return;
+      final err = ref.read(profileViewModelProvider).errorMessage;
+      if (err != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(err), backgroundColor: AppColors.error),
+        );
+        return;
+      }
+      ref.invalidate(currentUserProfileProvider);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Profil berhasil diperbarui.'),
+          backgroundColor: AppColors.secondary,
+        ),
+      );
+    } finally {
+      nameController.dispose();
+      phoneController.dispose();
+    }
+  }
+
+  Future<void> _showDeleteAccountDialog(
+    BuildContext context,
+    WidgetRef ref,
+    UserModel user,
+  ) async {
+    final passwordController = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    final requiresPassword = user.hasPasswordLinked;
+
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Hapus Akun Pengguna'),
           content: Form(
             key: formKey,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  TextFormField(
-                    controller: nameController,
-                    decoration: const InputDecoration(labelText: 'Nama Lengkap'),
-                    validator: Validators.validateName,
+                  Text(
+                    'PERINGATAN PENGHAPUSAN AKUN:\n\n'
+                    '• Data profil, token notifikasi, favorit, riwayat kuis, dan draf akan dihapus permanen.\n'
+                    '• Laporan berstatus Draf, Menunggu, dan Ditolak akan dihapus beserta fotonya.\n'
+                    '• Laporan TERVERIFIKASI akan TETAP DISIMPAN untuk data sains konservasi laut dengan melepas identitas Anda (ANONIMISASI).\n\n'
+                    '${requiresPassword ? 'Masukkan kata sandi Anda untuk mengonfirmasi:' : 'Anda akan diminta memilih ulang akun Google Anda untuk mengonfirmasi:'}',
+                    textAlign: TextAlign.justify,
+                    style: AppTextStyles.bodySmall,
                   ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: phoneController,
-                    decoration: const InputDecoration(labelText: 'Nomor Telepon'),
-                    validator: Validators.validatePhone,
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    isExpanded: true,
-                    initialValue: background,
-                    decoration: const InputDecoration(labelText: 'Latar Belakang'),
-                    items: AppConstants.userBackgrounds.entries
-                        .map((e) => DropdownMenuItem(
-                              value: e.key,
-                              child: Text(e.value, overflow: TextOverflow.ellipsis),
-                            ))
-                        .toList(),
-                    onChanged: (val) {
-                      if (val != null) setState(() => background = val);
-                    },
-                  ),
+                  if (requiresPassword) ...[
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: passwordController,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Kata Sandi Saat Ini',
+                        prefixIcon: Icon(Icons.lock_outline_rounded),
+                      ),
+                      validator: (val) =>
+                          val == null || val.isEmpty ? 'Kata sandi wajib diisi' : null,
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
+            ),
             FilledButton(
-              onPressed: () async {
-                if (formKey.currentState!.validate()) {
-                  Navigator.pop(ctx);
-                  await ref.read(profileViewModelProvider.notifier).updateProfile(
-                        name: nameController.text.trim(),
-                        phone: phoneController.text.trim().isNotEmpty
-                            ? phoneController.text.trim()
-                            : null,
-                        background: background,
-                      );
-                  ref.invalidate(currentUserProfileProvider);
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Profil berhasil diperbarui di MySQL.')),
-                    );
-                  }
+              style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+              onPressed: () {
+                if (!requiresPassword || formKey.currentState!.validate()) {
+                  Navigator.pop(ctx, true);
                 }
               },
-              child: const Text('Simpan'),
+              child: const Text('Hapus Permanen'),
             ),
           ],
         ),
-      ),
-    );
-  }
+      );
 
-  void _showDeleteAccountDialog(BuildContext context, WidgetRef ref, UserModel user) {
-    final passwordController = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-    final requiresPassword = user.hasPasswordLinked;
+      if (confirmed != true || !context.mounted) return;
+      final enteredPassword = passwordController.text;
 
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Hapus Akun Pengguna'),
-        content: Form(
-          key: formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'PERINGATAN PENGHAPUSAN AKUN:\n\n'
-                  '• Data profil, token notifikasi, favorit, riwayat kuis, dan draf akan dihapus permanen.\n'
-                  '• Laporan berstatus Draf, Menunggu, dan Ditolak akan dihapus beserta fotonya.\n'
-                  '• Laporan TERVERIFIKASI akan TETAP DISIMPAN untuk data sains konservasi laut dengan melepas identitas Anda (ANONIMISASI).\n\n'
-                  '${requiresPassword ? 'Masukkan kata sandi Anda untuk mengonfirmasi:' : 'Anda akan diminta memilih ulang akun Google Anda untuk mengonfirmasi:'}',
-                  textAlign: TextAlign.justify,
-                  style: AppTextStyles.bodySmall,
-                ),
-                if (requiresPassword) ...[
-                  const SizedBox(height: 16),
-                  TextFormField(
-                    controller: passwordController,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Kata Sandi Saat Ini',
-                      prefixIcon: Icon(Icons.lock_outline_rounded),
-                    ),
-                    validator: (val) =>
-                        val == null || val.isEmpty ? 'Kata sandi wajib diisi' : null,
-                  ),
-                ],
-              ],
-            ),
+      await ref
+          .read(profileViewModelProvider.notifier)
+          .deleteAccount(password: enteredPassword);
+      if (!context.mounted) return;
+
+      final profileState = ref.read(profileViewModelProvider);
+      if (profileState.errorMessage != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(profileState.errorMessage!),
+            backgroundColor: AppColors.error,
           ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
-            onPressed: () async {
-              if (!requiresPassword || formKey.currentState!.validate()) {
-                Navigator.pop(ctx);
-                await ref
-                    .read(profileViewModelProvider.notifier)
-                    .deleteAccount(password: passwordController.text);
-                if (context.mounted) {
-                  context.go('/login');
-                }
-              }
-            },
-            child: const Text('Hapus Permanen'),
-          ),
-        ],
-      ),
-    );
+        );
+        return;
+      }
+
+      if (profileState.isAccountDeleted) {
+        context.go('/login');
+      }
+    } finally {
+      passwordController.dispose();
+    }
   }
 
   Future<void> _onLinkGoogle(BuildContext context, WidgetRef ref) async {
@@ -278,8 +341,11 @@ class ProfileScreen extends ConsumerWidget {
                           child: CircleAvatar(
                             radius: 44,
                             backgroundColor: AppColors.primary,
-                            backgroundImage:
-                                hasPhoto ? NetworkImage(user.foto!) : null,
+                            backgroundImage: hasPhoto
+                                ? CachedNetworkImageProvider(user.foto!)
+                                : null,
+                            onBackgroundImageError:
+                                hasPhoto ? (_, __) {} : null,
                             child: hasPhoto
                                 ? null
                                 : Text(
@@ -357,8 +423,9 @@ class ProfileScreen extends ConsumerWidget {
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              'Server Poin Laragon belum terjangkau dari perangkat ini. '
-                              'Untuk Emulator, jalankan: adb reverse tcp:3000 tcp:3000 lalu ketuk Segarkan.',
+                              kReleaseMode
+                                  ? 'Server poin sedang tidak terjangkau. Periksa koneksi internet Anda lalu ketuk Segarkan.'
+                                  : 'Server Poin belum terjangkau. Pastikan backend Node.js berjalan di port 3000 lalu ketuk Segarkan.',
                               style: AppTextStyles.caption.copyWith(
                                 fontWeight: FontWeight.w600,
                               ),
@@ -426,7 +493,7 @@ class ProfileScreen extends ConsumerWidget {
                           Expanded(
                             child: InkWell(
                               borderRadius: BorderRadius.circular(10),
-                              onTap: () => context.push('/redeem-points'),
+                              onTap: () => _openRedeemPoints(context, ref),
                               child: _buildStatColumn(
                                 value: '$points',
                                 label: 'Saldo Poin',
@@ -585,7 +652,7 @@ class ProfileScreen extends ConsumerWidget {
                             subtitle:
                                 'Cairkan ke DANA, GoPay, OVO, ShopeePay, atau Bank',
                             isDark: isDark,
-                            onTap: () => context.push('/redeem-points'),
+                            onTap: () => _openRedeemPoints(context, ref),
                           ),
                           const Divider(height: 1),
                           _buildProfileMenuTile(

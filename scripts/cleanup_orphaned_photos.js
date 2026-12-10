@@ -1,119 +1,92 @@
 /**
- * SeaWard: Skrip Pembersihan Foto Yatim & Retensi Foto Ditolak (NFR-20, NFR-21, BR-15, Lampiran A)
- * 
- * Fungsi:
- * 1. Membandingkan daftar file di Cloudinary folder 'seaward_reports' dengan dokumen 'FotoLaporan' (id_berkas)
- * 2. Menghapus foto yatim (file di Cloudinary yang tidak terhubung ke dokumen Firestore)
- * 3. Menghapus file foto laporan berstatus Ditolak yang waktu_verifikasi > 30 hari (BR-15)
- * 4. Membersihkan dokumen KuotaHarian yang berusia lebih dari 7 hari (Lampiran A)
- * 
- * Penggunaan:
- *   node cleanup_orphaned_photos.js
+ * SeaWard Scheduled Retention & Cleanup Script (BR-15 & KuotaHarian > 30 hari)
+ *
+ * 1. Menghapus dokumen `FotoLaporan` (inline Base64) untuk laporan berstatus 'ditolak'
+ *    yang sudah melewati retensi 30 hari sejak `waktu_verifikasi`.
+ * 2. Menghapus dokumen `KuotaHarian` yang lebih tua dari 30 hari.
+ * 3. Menggunakan batch bertahap (maks 450 operasi per batch) sesuai batas Firestore.
+ *
+ * Cara pakai:
+ *   node scripts/cleanup_orphaned_photos.js
  */
-
-const admin = require('firebase-admin');
-const cloudinary = require('cloudinary').v2;
 const path = require('path');
+const fs = require('fs');
+const admin = require('../backend/node_modules/firebase-admin');
 
-// 1. Inisialisasi Firebase Admin
-const serviceAccountPath = process.env.FIREBASE_SERVICE_ACCOUNT || path.join(__dirname, 'serviceAccountKey.json');
-try {
-  const serviceAccount = require(serviceAccountPath);
-  admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount),
-  });
-} catch (e) {
-  console.error('Harap sediakan serviceAccountKey.json di direktori scripts.');
+const serviceAccountPath = path.resolve(__dirname, '../backend/serviceAccountKey.json');
+if (!fs.existsSync(serviceAccountPath)) {
+  console.error('[ERROR] backend/serviceAccountKey.json tidak ditemukan.');
   process.exit(1);
 }
 
-const db = admin.firestore();
-
-// 2. Inisialisasi Cloudinary Admin (menggunakan API Key & Secret di sisi server/developer)
-cloudinary.config({
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME || 'YOUR_CLOUD_NAME',
-  api_key: process.env.CLOUDINARY_API_KEY || 'YOUR_API_KEY',
-  api_secret: process.env.CLOUDINARY_API_SECRET || 'YOUR_API_SECRET',
-  secure: true,
+const serviceAccount = JSON.parse(fs.readFileSync(serviceAccountPath, 'utf8'));
+admin.initializeApp({
+  credential: admin.credential.cert(serviceAccount),
+  projectId: serviceAccount.project_id,
 });
 
-async function runCleanup() {
-  console.log('=== MEMULAI PEMBERSIHAN BERKALA SEAWARD ===\n');
+const db = admin.firestore();
 
-  // A. Hapus berkas foto laporan ditolak yang berusia lebih dari 30 hari (BR-15)
-  console.log('[1/3] Memeriksa retensi foto laporan berstatus Ditolak > 30 hari...');
-  const thirtyDaysAgo = new Date();
-  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-
-  const rejectedReports = await db.collection('LaporanBiota')
-    .where('status_verifikasi', '==', 'ditolak')
-    .where('waktu_verifikasi', '<=', admin.firestore.Timestamp.fromDate(thirtyDaysAgo))
-    .get();
-
-  let rejectedPhotosDeleted = 0;
-  for (const doc of rejectedReports.docs) {
-    const reportId = doc.id;
-    const photosSnap = await db.collection('FotoLaporan')
-      .where('id_laporan', '==', reportId)
-      .get();
-
-    for (const pDoc of photosSnap.docs) {
-      const publicId = pDoc.data().id_berkas;
-      if (publicId) {
-        try {
-          await cloudinary.uploader.destroy(publicId);
-          await pDoc.ref.delete();
-          rejectedPhotosDeleted++;
-        } catch (err) {
-          console.error(`Gagal menghapus foto ${publicId}:`, err.message);
-        }
-      }
+async function commitDeleteRefsInChunks(refs) {
+  const CHUNK_SIZE = 450;
+  let totalDeleted = 0;
+  for (let i = 0; i < refs.length; i += CHUNK_SIZE) {
+    const batch = db.batch();
+    const slice = refs.slice(i, i + CHUNK_SIZE);
+    for (const ref of slice) {
+      batch.delete(ref);
     }
+    await batch.commit();
+    totalDeleted += slice.length;
   }
-  console.log(`-> Berhasil membersihkan ${rejectedPhotosDeleted} foto dari laporan ditolak > 30 hari.\n`);
-
-  // B. Hapus dokumen KuotaHarian yang lebih lama dari 7 hari (Lampiran A)
-  console.log('[2/3] Membersihkan rekaman KuotaHarian kadaluwarsa (> 7 hari)...');
-  const sevenDaysAgo = new Date();
-  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-  const sevenDaysAgoStr = sevenDaysAgo.toISOString().split('T')[0];
-
-  const quotaSnap = await db.collection('KuotaHarian')
-    .where('tanggal', '<', sevenDaysAgoStr)
-    .get();
-
-  const batch = db.batch();
-  quotaSnap.docs.forEach((doc) => batch.delete(doc.ref));
-  await batch.commit();
-  console.log(`-> Berhasil membersihkan ${quotaSnap.size} dokumen kuota lama.\n`);
-
-  // C. Deteksi dan pembersihan foto yatim (NFR-20)
-  console.log('[3/3] Memeriksa foto yatim di Cloudinary folder seaward_reports...');
-  try {
-    const activePhotosSnap = await db.collection('FotoLaporan').get();
-    const activePublicIds = new Set(activePhotosSnap.docs.map((d) => d.data().id_berkas));
-
-    // Ambil daftar file di Cloudinary
-    const cldResults = await cloudinary.api.resources({
-      type: 'upload',
-      prefix: 'seaward_reports/',
-      max_results: 500,
-    });
-
-    let orphanedCount = 0;
-    for (const res of cldResults.resources) {
-      if (!activePublicIds.has(res.public_id)) {
-        await cloudinary.uploader.destroy(res.public_id);
-        orphanedCount++;
-        console.log(`  Dihapus foto yatim: ${res.public_id}`);
-      }
-    }
-    console.log(`-> Berhasil membersihkan ${orphanedCount} foto yatim dari Cloudinary.\n`);
-  } catch (err) {
-    console.warn('Peringatan pada pemeriksaan Cloudinary:', err.message);
-  }
-
-  console.log('=== PEMBERSIHAN BERKALA SELESAI ===');
+  return totalDeleted;
 }
 
-runCleanup();
+async function runCleanup() {
+  const cutoffDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const cutoffTs = admin.firestore.Timestamp.fromDate(cutoffDate);
+  const cutoffDateStr = cutoffDate.toISOString().slice(0, 10);
+
+  console.log(`[Cleanup] Memulai pembersihan retensi > 30 hari (batas: ${cutoffDate.toISOString()})`);
+
+  // 1. Bersihkan FotoLaporan dari laporan ditolak > 30 hari (BR-15)
+  const rejectedSnap = await db
+    .collection('LaporanBiota')
+    .where('status_verifikasi', '==', 'ditolak')
+    .where('waktu_verifikasi', '<=', cutoffTs)
+    .get();
+
+  const photoRefsToDelete = [];
+  for (const reportDoc of rejectedSnap.docs) {
+    const photosSnap = await db
+      .collection('FotoLaporan')
+      .where('id_laporan', '==', reportDoc.id)
+      .get();
+    for (const pDoc of photosSnap.docs) {
+      photoRefsToDelete.push(pDoc.ref);
+    }
+  }
+
+  const deletedPhotos = await commitDeleteRefsInChunks(photoRefsToDelete);
+  console.log(`[Cleanup] ${deletedPhotos} dokumen FotoLaporan kadaluwarsa dihapus.`);
+
+  // 2. Bersihkan KuotaHarian > 30 hari
+  const quotaSnap = await db
+    .collection('KuotaHarian')
+    .where('tanggal_wib', '<', cutoffDateStr)
+    .get();
+
+  const deletedQuotas = await commitDeleteRefsInChunks(
+    quotaSnap.docs.map((d) => d.ref)
+  );
+  console.log(`[Cleanup] ${deletedQuotas} dokumen KuotaHarian lama dihapus.`);
+
+  console.log('[Cleanup] Selesai dengan sukses.');
+}
+
+runCleanup()
+  .then(() => process.exit(0))
+  .catch((err) => {
+    console.error('[Cleanup] Gagal:', err);
+    process.exit(1);
+  });

@@ -1,21 +1,28 @@
+const crypto = require('crypto');
 const env = require('../config/env');
 const ApiError = require('../utils/apiError');
 
 /**
  * PayoutService: Abstraksi pencairan dana (Disbursement Adapter Pattern).
  *
- * - Mode MVP default (`PAYOUT_PROVIDER=MANUAL`):
+ * - Mode SANDBOX (`PAYOUT_PROVIDER=SANDBOX`):
+ *   Mensimulasikan proses transfer payment gateway secara realistis (jeda jaringan
+ *   singkat + kode referensi unik otomatis berformat SWD-<CHANNEL>-<TGL>-<RAND>)
+ *   untuk kebutuhan demo, pengujian end-to-end, dan presentasi tanpa uang sungguhan.
+ * - Mode MANUAL (`PAYOUT_PROVIDER=MANUAL`):
  *   Admin melakukan transfer ke rekening/e-wallet pengguna lalu memasukkan
- *   nomor referensi bukti transfer.
- * - Mode Otomatis (`XENDIT` / `MIDTRANS_IRIS` / `FLIP`):
+ *   nomor referensi bukti transfer secara manual.
+ * - Mode Produksi Otomatis (`XENDIT` / `MIDTRANS_IRIS` / `FLIP`):
  *   Tinggal mengubah `PAYOUT_PROVIDER` dan mengisi API Key di `.env` tanpa
  *   mengubah satu baris pun kode UI Flutter maupun skema database.
  */
 class PayoutService {
   async executePayout({ withdrawal, manualReference }) {
-    const provider = env.PAYOUT_PROVIDER || 'MANUAL';
+    const provider = env.PAYOUT_PROVIDER || 'SANDBOX';
 
     switch (provider) {
+      case 'SANDBOX':
+        return this._processSandboxGateway({ withdrawal, manualReference });
       case 'MANUAL':
         return this._processManualTransfer({ withdrawal, manualReference });
       case 'XENDIT':
@@ -31,6 +38,41 @@ class PayoutService {
           'INVALID_PAYOUT_PROVIDER'
         );
     }
+  }
+
+  async _processSandboxGateway({ withdrawal, manualReference }) {
+    // Simulasi jeda pemrosesan transaksi ke jaringan e-wallet / bank gateway
+    await new Promise((resolve) => setTimeout(resolve, 850));
+
+    const cleanRef = (manualReference || '').trim();
+    if (cleanRef.length >= 4) {
+      return {
+        provider: 'SANDBOX',
+        paymentReference: cleanRef,
+        paidAt: new Date(),
+      };
+    }
+
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    const channelRaw =
+      withdrawal.method === 'BANK_TRANSFER'
+        ? (withdrawal.bank_name || 'BANK')
+        : (withdrawal.method || 'WALLET');
+    const channel = String(channelRaw)
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 10);
+    const suffix = crypto.randomInt(100000, 999999);
+    const generatedRef = `SWD-${channel}-${y}${m}${d}-${suffix}`;
+
+    return {
+      provider: 'SANDBOX',
+      paymentReference: generatedRef,
+      paidAt: now,
+    };
   }
 
   async _processManualTransfer({ manualReference }) {
@@ -67,6 +109,7 @@ class PayoutService {
     const basicAuth = Buffer.from(`${env.XENDIT_SECRET_KEY}:`).toString('base64');
     const response = await fetch('https://api.xendit.co/v2/payouts', {
       method: 'POST',
+      signal: AbortSignal.timeout(15000),
       headers: {
         Authorization: `Basic ${basicAuth}`,
         'Content-Type': 'application/json',
@@ -116,8 +159,14 @@ class PayoutService {
         ? (withdrawal.bank_name || 'bca').toLowerCase()
         : withdrawal.method.toLowerCase();
 
-    const response = await fetch('https://app.sandbox.midtrans.com/iris/api/v1/payouts', {
+    const irisBaseUrl =
+      env.NODE_ENV === 'production'
+        ? 'https://app.midtrans.com/iris/api/v1/payouts'
+        : 'https://app.sandbox.midtrans.com/iris/api/v1/payouts';
+
+    const response = await fetch(irisBaseUrl, {
       method: 'POST',
+      signal: AbortSignal.timeout(15000),
       headers: {
         Authorization: `Basic ${basicAuth}`,
         'Content-Type': 'application/json',
@@ -175,10 +224,16 @@ class PayoutService {
       remark: `SeaWard WD ${withdrawal.id}`,
     });
 
+    const flipUrl =
+      env.NODE_ENV === 'production'
+        ? 'https://bigflip.id/api/v3/disbursement'
+        : 'https://bigflip.id/big_sandbox_api/v3/disbursement';
+
     const response = await fetch(
-      'https://bigflip.id/big_sandbox_api/v3/disbursement',
+      flipUrl,
       {
         method: 'POST',
+        signal: AbortSignal.timeout(15000),
         headers: {
           Authorization: `Basic ${basicAuth}`,
           'Content-Type': 'application/x-www-form-urlencoded',

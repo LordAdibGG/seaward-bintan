@@ -1,12 +1,12 @@
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+    show TargetPlatform, defaultTargetPlatform, kIsWeb, kReleaseMode;
 
-/// Konfigurasi terpusat Base URL REST API Backend Node.js + MySQL Laragon.
+/// Konfigurasi terpusat Base URL REST API Backend Node.js + MySQL.
 ///
-/// Mendukung multi-host fallback otomatis di Android:
-/// 1. `http://10.0.2.2:3000/api` (IP khusus Android Emulator menuju Windows Host)
-/// 2. `http://127.0.0.1:3000/api` (Jalur `adb reverse tcp:3000 tcp:3000` — menembus Windows Firewall!)
-/// 3. `http://192.168.101.70:3000/api` (IPv4 LAN PC Anda untuk HP Fisik / jaringan lokal)
+/// - Mode Release (`kReleaseMode`): wajib menggunakan HTTPS (melalui
+///   `--dart-define=API_BASE_URL=https://...` atau domain produksi default).
+/// - Mode Debug/Profile (Android Emulator / HP Fisik / Web lokal): mendukung
+///   multi-host fallback otomatis (`127.0.0.1` via `adb reverse`, `10.0.2.2`, & LAN).
 class ApiConfig {
   ApiConfig._();
 
@@ -15,7 +15,7 @@ class ApiConfig {
   /// Ubah ke `true` jika mengutamakan koneksi langsung dari HP fisik (satu WiFi/LAN)
   static const bool _usePhysicalDevice = false;
 
-  /// IPv4 komputer Anda saat ini (terdeteksi: 192.168.101.70 — sesuaikan jika berganti WiFi)
+  /// IPv4 LAN komputer untuk pengujian lokal pada HP fisik (hanya aktif di debug mode)
   static const String _lanIpAddress = '192.168.101.70';
 
   static const String _envOverrideUrl = String.fromEnvironment(
@@ -25,15 +25,23 @@ class ApiConfig {
 
   static String get baseUrl => candidateBaseUrls.first;
 
-  /// Daftar kandidat Base URL yang akan dicoba otomatis oleh `ApiClientService`
-  /// apabila jalur pertama terhalang Firewall / NAT Emulator.
   static List<String> get candidateBaseUrls {
     if (_envOverrideUrl.isNotEmpty) {
+      if (kReleaseMode && !_envOverrideUrl.startsWith('https://')) {
+        throw StateError(
+          'API_BASE_URL pada build release wajib menggunakan protokol HTTPS.',
+        );
+      }
       return <String>[_envOverrideUrl];
     }
 
+    if (kReleaseMode) {
+      // TODO: Ganti dengan domain HTTPS produksi resmi saat deploy backend ke VPS/Cloud
+      return const <String>['https://api.seaward-bintan.id/api'];
+    }
+
     if (kIsWeb) {
-      return <String>['http://localhost:$backendPort/api'];
+      return const <String>['http://localhost:$backendPort/api'];
     }
 
     if (defaultTargetPlatform == TargetPlatform.android) {
@@ -51,7 +59,7 @@ class ApiConfig {
       ];
     }
 
-    return <String>['http://localhost:$backendPort/api'];
+    return const <String>['http://localhost:$backendPort/api'];
   }
 
   static const Duration requestTimeout = Duration(seconds: 8);

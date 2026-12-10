@@ -75,12 +75,22 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
 
   Future<void> _navigate() async {
     if (!mounted) return;
-    final authState = ref.read(authStateStreamProvider);
-    final isLoggedIn = authState.valueOrNull != null;
-    if (isLoggedIn) {
+    // Tunggu emisi pertama authStateStream agar tidak salah rute ke /login saat cold start lambat
+    final authUser = await ref
+        .read(authStateStreamProvider.future)
+        .timeout(const Duration(seconds: 4), onTimeout: () => null);
+    if (!mounted) return;
+
+    if (authUser != null) {
       try {
-        final profile = await ref.read(currentUserProfileProvider.future);
+        final profile = await ref
+            .read(currentUserProfileProvider.future)
+            .timeout(const Duration(seconds: 5));
         if (!mounted) return;
+        if (profile != null && !profile.isActive) {
+          context.go('/login');
+          return;
+        }
         if (profile?.isAdmin == true) {
           context.go('/admin/dashboard');
           return;
