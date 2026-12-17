@@ -72,6 +72,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       body: RefreshIndicator(
         color: AppColors.primary,
         onRefresh: () async {
+          ref.read(apiClientServiceProvider).resetReachabilityCache();
           ref.invalidate(bintanMarineWeatherProvider);
           ref.invalidate(currentUserProfileProvider);
           ref.invalidate(userPointSummaryProvider);

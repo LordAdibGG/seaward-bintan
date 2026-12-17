@@ -305,6 +305,7 @@ class ProfileScreen extends ConsumerWidget {
 
           return RefreshIndicator(
             onRefresh: () async {
+              ref.read(apiClientServiceProvider).resetReachabilityCache();
               ref.invalidate(currentUserProfileProvider);
               await ref.read(currentUserProfileProvider.future);
             },

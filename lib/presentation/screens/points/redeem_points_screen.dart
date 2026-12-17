@@ -392,7 +392,10 @@ class _RedeemPointsScreenState extends ConsumerState<RedeemPointsScreen> {
                   ),
                   const SizedBox(height: 14),
                   FilledButton.icon(
-                    onPressed: () => ref.invalidate(userPointSummaryProvider),
+                    onPressed: () {
+                      ref.read(apiClientServiceProvider).resetReachabilityCache();
+                      ref.invalidate(userPointSummaryProvider);
+                    },
                     icon: const Icon(Icons.refresh_rounded),
                     label: const Text('Muat Ulang'),
                   ),

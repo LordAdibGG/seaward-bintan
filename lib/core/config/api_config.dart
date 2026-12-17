@@ -23,11 +23,33 @@ class ApiConfig {
     defaultValue: '',
   );
 
+  /// Flag eksplisit khusus build APK Release demo lokal (Laragon/Emulator/USB)
+  /// melalui `--dart-define=LOCAL_DEMO_BACKEND=true`.
+  /// Build release produksi standar (default `false`) tetap wajib HTTPS murni.
+  static const bool _localDemoBackend = bool.fromEnvironment(
+    'LOCAL_DEMO_BACKEND',
+    defaultValue: false,
+  );
+
+  static bool _isAllowedLocalDemoUrl(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.scheme != 'http') return false;
+    final host = uri.host;
+    return host == '127.0.0.1' ||
+        host == 'localhost' ||
+        host == '10.0.2.2' ||
+        host == _lanIpAddress;
+  }
+
   static String get baseUrl => candidateBaseUrls.first;
 
   static List<String> get candidateBaseUrls {
     if (_envOverrideUrl.isNotEmpty) {
-      if (kReleaseMode && !_envOverrideUrl.startsWith('https://')) {
+      final allowedLocal =
+          _localDemoBackend && _isAllowedLocalDemoUrl(_envOverrideUrl);
+      if (kReleaseMode &&
+          !_envOverrideUrl.startsWith('https://') &&
+          !allowedLocal) {
         throw StateError(
           'API_BASE_URL pada build release wajib menggunakan protokol HTTPS.',
         );
@@ -35,7 +57,7 @@ class ApiConfig {
       return <String>[_envOverrideUrl];
     }
 
-    if (kReleaseMode) {
+    if (kReleaseMode && !_localDemoBackend) {
       // TODO: Ganti dengan domain HTTPS produksi resmi saat deploy backend ke VPS/Cloud
       return const <String>['https://api.seaward-bintan.id/api'];
     }
@@ -62,6 +84,9 @@ class ApiConfig {
     return const <String>['http://localhost:$backendPort/api'];
   }
 
-  static const Duration requestTimeout = Duration(seconds: 8);
-  static const Duration fallbackAttemptTimeout = Duration(seconds: 4);
+  static bool get isLocalDemoBackend => _localDemoBackend;
+
+  static const Duration requestTimeout = Duration(seconds: 6);
+  static const Duration fallbackAttemptTimeout = Duration(seconds: 2);
+  static const Duration localDemoAttemptTimeout = Duration(seconds: 2);
 }

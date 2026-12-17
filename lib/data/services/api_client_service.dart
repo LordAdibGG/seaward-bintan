@@ -16,12 +16,21 @@ class ApiClientService {
   final http.Client _httpClient;
   final FirebaseAuth? _injectedAuth;
   String? _workingBaseUrl;
+  DateTime? _unreachableUntil;
+
+  static const Duration _offlineCooldown = Duration(seconds: 30);
 
   ApiClientService({
     http.Client? httpClient,
     FirebaseAuth? firebaseAuth,
   })  : _httpClient = httpClient ?? http.Client(),
         _injectedAuth = firebaseAuth;
+
+  /// Menghapus cache cooldown agar permintaan berikutnya langsung mencoba
+  /// menghubungi server backend kembali (mis. saat tombol Muat Ulang ditekan).
+  void resetReachabilityCache() {
+    _unreachableUntil = null;
+  }
 
   FirebaseAuth get _firebaseAuth => _injectedAuth ?? FirebaseAuth.instance;
 
@@ -144,22 +153,33 @@ class ApiClientService {
       Duration timeout,
     ) requestFn,
   ) async {
+    final now = DateTime.now();
+    if (_unreachableUntil != null && now.isBefore(_unreachableUntil!)) {
+      throw _buildUnreachableException(null, _orderedCandidateBases());
+    }
+
     final headers = await _buildHeaders(forceRefreshToken: false);
     final candidates = _orderedCandidateBases();
     Object? lastConnectionError;
 
     for (int i = 0; i < candidates.length; i++) {
       final candidateBase = candidates[i];
-      final timeout = i == 0
-          ? ApiConfig.requestTimeout
-          : ApiConfig.fallbackAttemptTimeout;
+      final Duration timeout;
+      if (ApiConfig.isLocalDemoBackend) {
+        timeout = ApiConfig.localDemoAttemptTimeout;
+      } else {
+        timeout = i == 0
+            ? ApiConfig.requestTimeout
+            : ApiConfig.fallbackAttemptTimeout;
+      }
 
       try {
         http.Response response =
             await requestFn(candidateBase, headers, timeout);
 
-        // Berhasil terhubung ke host ini -> kunci sebagai host aktif
+        // Berhasil terhubung ke host ini -> kunci sebagai host aktif & hapus cooldown
         _workingBaseUrl = candidateBase;
+        _unreachableUntil = null;
 
         if (response.statusCode == 401 &&
             response.body.contains('INVALID_FIREBASE_TOKEN')) {
@@ -173,6 +193,7 @@ class ApiClientService {
 
         return _parseResponse(response);
       } on ApiException {
+        _unreachableUntil = null;
         rethrow;
       } on SocketException catch (e) {
         lastConnectionError = e.message;
@@ -186,9 +207,18 @@ class ApiClientService {
       }
     }
 
-    throw ApiException(
+    _unreachableUntil = DateTime.now().add(_offlineCooldown);
+    throw _buildUnreachableException(lastConnectionError, candidates);
+  }
+
+  ApiException _buildUnreachableException(
+    Object? lastConnectionError,
+    List<String> candidates,
+  ) {
+    return ApiException(
       kReleaseMode
-          ? 'Gagal terhubung ke server SeaWard. Periksa koneksi internet Anda lalu coba lagi.'
+          ? 'Server poin sedang offline atau berada di jaringan lokal berbeda. '
+              'Fitur utama (Katalog, Lapor, Kuis, & Edukasi) tetap berjalan normal via Firebase Cloud.'
           : 'Gagal menjangkau server backend (${candidates.join(" / ")}). '
               'Detail: ${lastConnectionError ?? "tidak terjangkau"}. '
               'Pastikan backend Node.js menyala di port 3000.',

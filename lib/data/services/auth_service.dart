@@ -170,6 +170,89 @@ class AuthService implements IAuthService {
     }
   }
 
+  /// Memuat profil fallback langsung dari Firebase Auth + Cloud Firestore
+  /// ketika backend MySQL lokal tidak terjangkau (mis. user membuka aplikasi
+  /// dari jaringan WiFi berbeda atau paket data seluler).
+  Future<UserModel> _loadFallbackProfileFromFirebase(
+    User user, {
+    String? name,
+    String? phone,
+    String background = 'umum',
+  }) async {
+    final providers = currentLinkedProviders;
+    bool hasAdminClaim = false;
+    try {
+      final tokenResult = await user.getIdTokenResult();
+      hasAdminClaim = tokenResult.claims?['admin'] == true;
+    } catch (_) {}
+
+    try {
+      final fsDoc = await _firestore
+          .collection(AppConstants.usersCollection)
+          .doc(user.uid)
+          .get();
+      if (fsDoc.exists) {
+        final fsUser = UserModel.fromFirestore(fsDoc);
+        return fsUser.copyWith(
+          peran: hasAdminClaim ? 'admin' : fsUser.peran,
+          authProviders:
+              providers.isEmpty ? const ['password'] : providers,
+        );
+      }
+    } catch (_) {}
+
+    return UserModel(
+      id: user.uid,
+      mysqlId: null,
+      nama: (name ?? user.displayName ?? user.email?.split('@').first ?? 'Pengguna')
+          .trim(),
+      email: (user.email ?? '').trim(),
+      foto: user.photoURL,
+      nomorTelepon: phone?.trim(),
+      latarBelakang: background,
+      peran: hasAdminClaim ? 'admin' : 'pengguna',
+      statusAkun: 'aktif',
+      points: 0,
+      authProviders: providers.isEmpty ? const ['password'] : providers,
+      waktuDaftar: DateTime.now(),
+    );
+  }
+
+  /// Sinkronisasi ke MySQL apabila terjangkau; jika server lokal offline /
+  /// beda WiFi (`API_UNREACHABLE`), tetap lanjut mulus lewat Firebase Cloud.
+  Future<UserModel> _syncUserWithFirebaseFallback(
+    User user, {
+    String? nama,
+    String? nomorTelepon,
+    String latarBelakang = 'umum',
+  }) async {
+    _apiClient.resetReachabilityCache();
+    try {
+      return await syncUserToMysql(
+        nama: nama,
+        nomorTelepon: nomorTelepon,
+        latarBelakang: latarBelakang,
+      );
+    } on ApiException catch (e) {
+      if (e.code == 'API_UNREACHABLE') {
+        return _loadFallbackProfileFromFirebase(
+          user,
+          name: nama,
+          phone: nomorTelepon,
+          background: latarBelakang,
+        );
+      }
+      rethrow;
+    } on SocketException {
+      return _loadFallbackProfileFromFirebase(
+        user,
+        name: nama,
+        phone: nomorTelepon,
+        background: latarBelakang,
+      );
+    }
+  }
+
   @override
   Future<UserModel> registerWithEmail({
     required String name,
@@ -207,8 +290,9 @@ class AuthService implements IAuthService {
         background: background,
       );
 
-      // Sinkronkan ke MySQL Laragon via POST /api/auth/sync
-      final syncedUser = await syncUserToMysql(
+      // Sinkronkan ke MySQL bila terjangkau; jika beda jaringan/offline, tetap sukses via Firebase Cloud
+      final syncedUser = await _syncUserWithFirebaseFallback(
+        user,
         nama: name.trim(),
         nomorTelepon: phone,
         latarBelakang: background,
@@ -239,7 +323,7 @@ class AuthService implements IAuthService {
       }
       await _safeSignOutAll();
       throw const AuthException(
-        'Tidak ada koneksi internet atau server API tidak terjangkau.',
+        'Tidak ada koneksi internet. Periksa jaringan Anda lalu coba lagi.',
         code: 'network-error',
       );
     } catch (e) {
@@ -271,8 +355,8 @@ class AuthService implements IAuthService {
 
       await _ensureConservationDocExists(user);
 
-      // Sinkronkan & ambil role + saldo poin dari MySQL Laragon
-      final syncedUser = await syncUserToMysql();
+      // Sinkronkan ke MySQL bila terjangkau; jika beda jaringan/offline, fallback ke Firebase Cloud
+      final syncedUser = await _syncUserWithFirebaseFallback(user);
 
       if (!syncedUser.isActive) {
         await _safeSignOutAll();
@@ -288,7 +372,7 @@ class AuthService implements IAuthService {
     } on SocketException {
       await _safeSignOutAll();
       throw const AuthException(
-        'Tidak ada koneksi internet atau server API tidak terjangkau.',
+        'Tidak ada koneksi internet. Periksa jaringan Anda lalu coba lagi.',
         code: 'network-error',
       );
     } catch (e) {
@@ -348,8 +432,9 @@ class AuthService implements IAuthService {
         background: background,
       );
 
-      // Panggil POST /api/auth/sync -> buat baris otomatis di MySQL jika belum ada
-      final syncedUser = await syncUserToMysql(
+      // Sinkronkan ke MySQL bila terjangkau; jika beda jaringan/offline, fallback ke Firebase Cloud
+      final syncedUser = await _syncUserWithFirebaseFallback(
+        user,
         nama: user.displayName,
         latarBelakang: background,
       );
@@ -439,8 +524,8 @@ class AuthService implements IAuthService {
       await user.reload();
       await _auth.currentUser?.getIdToken(true);
 
-      // Sinkronkan daftar provider terbaru ('password,google.com') & foto ke MySQL
-      return await syncUserToMysql();
+      // Sinkronkan daftar provider terbaru ('password,google.com') & foto ke MySQL bila terjangkau
+      return await _syncUserWithFirebaseFallback(user);
     } on AuthCancelledException {
       rethrow;
     } on FirebaseAuthException catch (e) {
@@ -526,35 +611,7 @@ class AuthService implements IAuthService {
         return await syncUserToMysql(nama: user.displayName);
       }
       if (e.code == 'API_UNREACHABLE') {
-        // Fallback aman: baca dokumen Firestore terlebih dahulu agar status_akun & peran tetap akurat saat offline
-        final providers = currentLinkedProviders;
-        try {
-          final fsDoc = await _firestore
-              .collection(AppConstants.usersCollection)
-              .doc(user.uid)
-              .get();
-          if (fsDoc.exists) {
-            final fsUser = UserModel.fromFirestore(fsDoc);
-            return fsUser.copyWith(
-              authProviders:
-                  providers.isEmpty ? const ['password'] : providers,
-            );
-          }
-        } catch (_) {}
-
-        return UserModel(
-          id: user.uid,
-          mysqlId: null,
-          nama: (user.displayName ?? user.email?.split('@').first ?? 'Pengguna')
-              .trim(),
-          email: user.email ?? '',
-          foto: user.photoURL,
-          peran: 'pengguna',
-          statusAkun: 'aktif',
-          points: 0,
-          authProviders: providers.isEmpty ? const ['password'] : providers,
-          waktuDaftar: DateTime.now(),
-        );
+        return _loadFallbackProfileFromFirebase(user);
       }
       rethrow;
     }
@@ -569,30 +626,34 @@ class AuthService implements IAuthService {
     final user = currentUser;
     if (user == null) throw const AuthException('Pengguna belum login.');
 
-    await _apiClient.put(
-      '/profile',
-      body: {
-        'nama': name.trim(),
-        'nomorTelepon': phone?.trim(),
-        'latarBelakang': background,
-      },
-    );
-
     await user.updateDisplayName(name.trim());
 
+    await _firestore
+        .collection(AppConstants.usersCollection)
+        .doc(user.uid)
+        .set(
+      {
+        'nama': name.trim(),
+        'nomor_telepon': phone?.trim(),
+        'latar_belakang': background,
+      },
+      SetOptions(merge: true),
+    );
+
     try {
-      await _firestore
-          .collection(AppConstants.usersCollection)
-          .doc(user.uid)
-          .set(
-        {
+      await _apiClient.put(
+        '/profile',
+        body: {
           'nama': name.trim(),
-          'nomor_telepon': phone?.trim(),
-          'latar_belakang': background,
+          'nomorTelepon': phone?.trim(),
+          'latarBelakang': background,
         },
-        SetOptions(merge: true),
       );
-    } catch (_) {}
+    } on ApiException catch (e) {
+      if (e.code != 'API_UNREACHABLE') rethrow;
+    } on SocketException {
+      // Tetap sukses via Firebase Cloud saat server lokal tidak terjangkau
+    }
   }
 
   @override
@@ -641,9 +702,11 @@ class AuthService implements IAuthService {
     try {
       await _apiClient.delete('/profile');
     } on ApiException catch (e) {
-      // Jika baris user belum pernah ada di MySQL, lanjutkan penghapusan Firebase
-      if (e.code == 'USER_NOT_SYNCED') return;
+      // Jika baris user belum ada di MySQL atau server lokal tidak terjangkau, lanjutkan penghapusan Firebase
+      if (e.code == 'USER_NOT_SYNCED' || e.code == 'API_UNREACHABLE') return;
       rethrow;
+    } on SocketException {
+      return;
     }
   }
 

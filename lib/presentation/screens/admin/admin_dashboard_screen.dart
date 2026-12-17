@@ -100,6 +100,7 @@ class AdminDashboardScreen extends ConsumerWidget {
             icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Segarkan Statistik',
             onPressed: () {
+              ref.read(apiClientServiceProvider).resetReachabilityCache();
               ref.invalidate(adminStatsProvider);
               ref.invalidate(adminReportsSummaryProvider);
             },
